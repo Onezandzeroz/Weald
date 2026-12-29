@@ -13,23 +13,24 @@ what. Written at the end of the first building session. The repository is the ev
 "verified" below names a test or a command that a reader can run.
 
 Status words mean: **done** (the output exists and is verified), **partial** (some of the output
-exists; the rest is named), **blocked** (cannot run on the available machine; what it needs is
-named), **not started**.
+exists; the rest is named), **ready** (everything it needs is in reach; the next step is named),
+**blocked** (cannot run on the available machine; what it needs is named), **deferred** (put off
+by decision; what it needs is named for when it resumes), **not started**.
 
 ## The ten rows
 
 | Work | Status | What exists | Verified by |
 |---|---|---|---|
-| Measurement week | **blocked** | Nothing. The protocol is written in the charter. | Needs a person with Resonite and a headset. |
+| Measurement week | **blocked** | Nothing yet. I write the protocol. | Needs a person with Resonite. Its purpose is to learn what to beat, not to prove a claim: the 10x is a standard the work is held to. |
 | Specifications v0 | **done** | Five specs under `specs/`: entity-schema (meta-schema, 17 vectors), presentation (layout, 5 golden-byte vectors), threshold (wire contract), replication (wire contract, envelope, event encoding), kindling (EBNF, printer rules, 8 vectors). | 9 + 8 + 4 + 9 vector and contract tests read the vectors, so spec and code cannot drift. |
-| Renderer spike | **blocked** | The presentation contract the renderer will implement, with a codec proven against hostile input. No renderer. | Needs Godot and Unity installed and a person to wear a headset. Gate G1 is open. |
+| Renderer spike | **ready** | The presentation contract the renderer will implement, with a codec proven against hostile input. The user owns a Valve Index. No renderer yet. | Godot 4 (.NET build) is being installed. The numbers are captured with the headset on the desk; wearing it is for one subjective pass after the numbers pass. Unity is not installed until Godot's absolute result is known. Gate G1 is open. |
 | Kernel skeleton | **done** | Entity tree, components, relations with the three on-removed rules, opinion layers, the one front door, permissions across four sources, the chronicle with replay, canonical form and content hash, the signals-first reactive core with the 60 Hz five-phase tick loop, records and stores, the packet builder, the headless host. `dotnet test` is green headless with no renderer. | 114 kernel tests; charter commitments 3, 4, 5, 6, 7, 9 and replay are tests; architecture rules are checked against compiled metadata. |
-| Voice spike | **blocked** | Nothing. | Needs API keys for three provider combinations. |
+| Voice spike | **deferred** | Nothing. | By decision: speech-to-text is not needed now; API keys come later. |
 | Proof of process study | **not started** | The questions are listed in the research. | Needs a researcher and provider contacts. |
-| Legal review | **blocked** | The four accountability questions are in [Independent AI residents](../04-ai/02-independent-ai-residents.md). | Needs counsel. |
+| Legal review | **deferred** | The four accountability questions are in [Independent AI residents](../04-ai/02-independent-ai-residents.md). | By decision: the platform stays open and decentralized to join, without legal work at this stage; disclaimers come later. The consent flags and the audit trail stay in the design so nothing is foreclosed. |
 | Trust ladder design | **done** | [Trust ladder for AI residents](../04-ai/10-trust-ladder.md): numeric limits per tier, a reputation formula with a worked example, the enforcement table, the complaint and appeal process. The kernel already enforces the tier admission, the per-tier scopes and the per-minute rate. | Written before any agent has registered. The formula's worked example is checked arithmetically. |
 | Chisel spike | **partial** | [Chisel spike results](07-chisel-spike-results.md). The v0.6.0 Windows release, SHA-256 verified against the published digest, driven as a CLI and as an MCP server over stdio, timed on this machine: 5.77 ms in-process, 14.82 ms per CLI spawn, 3.28 ms per call over a long-lived MCP process. The GBNF grammar exported. The critique lint shown catching a real flaw. | The roadmap's row asks for the **C ABI bound from .NET at a pinned commit**. The Windows release has no C ABI library; the binding needs the Rust crate and a Rust toolchain. Driving the executables measures the engine, not the binding. |
-| Murmur spike | **blocked** | Nothing. | Needs Rust and a C++ toolchain to build the engine. |
+| Murmur spike | **deferred** | Nothing. | Deferred with the voice spike. Needs Rust and a C++ toolchain when it resumes. |
 
 ## What the first session added beyond the rows
 
@@ -88,12 +89,27 @@ conviction.
 - **The canonical hash serialises the whole world.** Fine for Phase 0; the benchmarks document
   says why it is the first thing to make incremental.
 
+## Decisions the user made after the first session
+
+Also 2026-12-29.
+
+- **The 10x is a mindset, not a claim.** It is the standard the work is held to. Nothing is
+  hedged against it; measuring Resonite later is to learn what to beat.
+- **Godot: the .NET build only.** The kernel is .NET and the backend will be C# against the
+  presentation contract. Unity stays the fallback and is not installed until Godot's absolute
+  result is known.
+- **The Index stays on the desk** until it is crucial. The spike's numbers are captured without
+  it being worn; one subjective pass follows the numbers.
+- **Speech-to-text is not needed now.** API keys and the voice spike come later, and Murmur with
+  them.
+- **Legal work waits.** The platform stays open and decentralized to join; disclaimers come
+  later. The consent flags and the audit trail stay in the design.
+
 ## The gate
 
-**Gate G1** (the renderer decision, end of week 4) is **open** and cannot close on this machine.
-Everything that does not depend on it has been built to the protocol boundary: the presentation
-contract is frozen with golden vectors, and a Godot or Unity backend implements that contract
-without touching the kernel.
+**Gate G1** (the renderer decision, end of week 4) is **open**. The presentation contract is frozen
+with golden vectors, and a Godot or Unity backend implements that contract without touching the
+kernel. The spike runs once Godot is installed.
 
 ## Environment note
 
