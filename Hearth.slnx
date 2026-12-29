@@ -7,6 +7,10 @@
     <Project Path="kernel/Hearth.Kernel/Hearth.Kernel.csproj" />
     <Project Path="kernel/Hearth.Kernel.Tests/Hearth.Kernel.Tests.csproj" />
   </Folder>
+  <Folder Name="/replication/">
+    <Project Path="replication/Hearth.Replication/Hearth.Replication.csproj" />
+    <Project Path="replication/Hearth.Replication.Tests/Hearth.Replication.Tests.csproj" />
+  </Folder>
   <Folder Name="/presentation/">
     <Project Path="presentation/Hearth.Presentation/Hearth.Presentation.csproj" />
     <Project Path="presentation/Hearth.Presentation.Tests/Hearth.Presentation.Tests.csproj" />

@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Hearth.Host\Hearth.Host.csproj" />
+    <ProjectReference Include="..\..\replication\Hearth.Replication\Hearth.Replication.csproj" />
   </ItemGroup>
 
 </Project>

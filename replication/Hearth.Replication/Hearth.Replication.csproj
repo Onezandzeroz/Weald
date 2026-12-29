@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Hearth.Replication</RootNamespace>
+    <Description>The replication protocol between Hearth processes: envelope, frame kinds, chronicle event encoding. Links no kernel types, so a participant in another language can implement the same spec.</Description>
+  </PropertyGroup>
+
+</Project>
