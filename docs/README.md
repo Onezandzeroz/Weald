@@ -8,7 +8,7 @@ updated: 2026-12-29
 
 # Hearth planning documents
 
-**Hearth** is the working codename for a social VR platform where humans and AI agents are both residents. This folder holds the research behind it and the plan to build it. Everything here is a draft for review. No platform code exists yet.
+**Hearth** is the working codename for a social VR platform where humans and AI agents are both residents. This folder holds the research behind it and the plan to build it. Everything here is a draft for review. The platform code has started: the repository root holds the kernel, the specifications and the tests, and [the Phase 0 log](05-product/06-phase-0-log.md) says exactly what exists.
 
 Start with the [executive brief](00-executive/01-executive-brief.md). It tells the whole story in about fifteen minutes and links to everything else.
 
@@ -83,6 +83,7 @@ Start with the [executive brief](00-executive/01-executive-brief.md). It tells t
 | [Forge, the worldbuilding copilot](04-ai/07-forge-worldbuilding-copilot.md) | The build loop, Kindling generation, semantic tagging, human in the loop |
 | [Inference gateway and economics](04-ai/08-inference-gateway-and-economics.md) | Routing, caching, metering, who pays, what an agent costs |
 | [Safety, governance and law](04-ai/09-safety-governance-and-law.md) | The safety stack, OWASP agent threats, child safety, disclosure law, enforcement |
+| [Trust ladder for AI residents](04-ai/10-trust-ladder.md) | Numeric limits per tier, the reputation formula with a worked example, enforcement, complaints and appeals. Written before the first agent registers |
 
 ### 05 Product
 
@@ -93,6 +94,9 @@ Start with the [executive brief](00-executive/01-executive-brief.md). It tells t
 | [Success metrics](05-product/03-success-metrics.md) | How every promise is measured |
 | [Risks and mitigations](05-product/04-risks-and-mitigations.md) | The risk register, the top five, kill criteria |
 | [The resident experience and platform services](05-product/05-resident-experience-and-platform-services.md) | What a resident can do from day to day: private space, home screen, menus, worlds and doors, people, carrying things, home, groups, accounts, accessibility, the public API, organisations |
+| [Phase 0 benchmarks](05-product/05-phase-0-benchmarks.md) | What the kernel costs on one machine: idle tick, signal evaluation, packet build, canonical hash, the front door. Evaluation counts verified by the kernel itself |
+| [Phase 0 log](05-product/06-phase-0-log.md) | Every Phase 0 row with its status, what verifies it, what blocks it and on what; the bugs the tests found; decisions taken |
+| [Chisel spike results](05-product/07-chisel-spike-results.md) | The modelling engine driven from a worker process, SHA-256 verified first, timed on this machine |
 
 ### 06 Decision records
 
@@ -159,8 +163,8 @@ The Markdown files are the source of truth. The PDFs are compiled from them for 
 | `Hearth-00-Executive-Brief.pdf` | Executive brief, glossary |
 | `Hearth-01-Research-Dossier.pdf` | The six research documents |
 | `Hearth-02-Architecture.pdf` | The thirteen architecture documents |
-| `Hearth-03-AI-Residents.pdf` | The nine AI documents |
-| `Hearth-04-Vision-and-Product.pdf` | Vision, personas, charter, MVP, roadmap, metrics, risks, the resident experience |
+| `Hearth-03-AI-Residents.pdf` | The nine AI documents and the trust ladder |
+| `Hearth-04-Vision-and-Product.pdf` | Vision, personas, charter, MVP, roadmap, metrics, risks, the resident experience, the Phase 0 benchmarks, log and Chisel spike |
 | `Hearth-05-Decision-Records.pdf` | The index and nine records |
 | `Hearth-06-Appendices.pdf` | Sources, comparison, tracker, install study, the feature parity matrix |
 

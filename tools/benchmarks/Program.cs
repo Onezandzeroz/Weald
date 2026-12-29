@@ -1,0 +1,302 @@
+using System.Diagnostics;
+using System.Runtime;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Hearth.Kernel.Ids;
+using Hearth.Kernel.Model;
+using Hearth.Kernel.Chronicles;
+using Hearth.Kernel.Persistence;
+using Hearth.Kernel.Presentation;
+using Hearth.Kernel.Reactive;
+using Hearth.Kernel.Schemas;
+using Hearth.Kernel.Values;
+using Hearth.Presentation;
+
+namespace Hearth.Benchmarks;
+
+/// <summary>
+/// Hearth-side micro-benchmarks. Every number is what this machine did, with the machine named.
+/// Method: warm up, then many batches of the operation; report the median batch as the cost per
+/// operation, and the 95th percentile so a tail is visible. Release build, no debugger.
+/// </summary>
+public static class Program
+{
+    private const int Batches = 21;
+
+    public static int Main(string[] args)
+    {
+        var quick = args.Contains("--quick", StringComparer.Ordinal);
+        Header();
+
+        // 1. An idle world ticks with zero signal evaluations and costs almost nothing.
+        var world = WorldJson.Parse(File.ReadAllText(Path.Combine(Root(), "corpus", "worlds", "first-light", "world.body.json"))).Value;
+        var graph = new ReactiveGraph();
+        graph.Bind(world);
+        var loop = new TickLoop(world, graph);
+        var idleBefore = graph.Nodes.Sum(static n => n.Evaluations);
+        Bench("tick, idle world (60 Hz budget 16.67 ms)", quick ? 2_000 : 60_000, n =>
+        {
+            foreach (var _ in loop.Run(n)) { }
+        });
+        var idleAfter = graph.Nodes.Sum(static n => n.Evaluations);
+        Count("evaluations per idle tick (0 expected)", (idleAfter - idleBefore) / (double)(quick ? 2_000 : 60_000) / (3 + Batches));
+
+        // 2. Cost per dirty signal: a chain of 50 nodes, one root change.
+        var chain = Chain(50);
+        var chainBefore = chain.Nodes.Sum(static n => n.Evaluations);
+        var chainRuns = quick ? 2_000 : 50_000;
+        Bench("signal chain of 50, one root change", chainRuns, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                chain.Root.Bump();
+                chain.Graph.Invalidate(chain.Root);
+                chain.Graph.Evaluate();
+            }
+        });
+        var chainAfter = chain.Nodes.Sum(static n => n.Evaluations);
+        Count("evaluations per chain change (root + 50 nodes, 51 expected)", (chainAfter - chainBefore) / (double)(3 + Batches) / chainRuns);
+
+        // 3. Cost per dirty signal across a wide fan-out: 1,000 leaves from one root.
+        var fan = Fan(1_000);
+        var fanBefore = fan.Nodes.Sum(static n => n.Evaluations);
+        var fanRuns = quick ? 500 : 5_000;
+        Bench("fan-out to 1,000 leaves, one root change", fanRuns, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                fan.Root.Bump();
+                fan.Graph.Invalidate(fan.Root);
+                fan.Graph.Evaluate();
+            }
+        });
+        var fanAfter = fan.Nodes.Sum(static n => n.Evaluations);
+        Count("evaluations per fan-out change (root + 1,000 leaves, 1,001 expected)", (fanAfter - fanBefore) / (double)(3 + Batches) / fanRuns);
+
+        // 4. Packet build.
+        var packetWorld = Scene(quick ? 500 : 2_000);
+        Bench($"render packet build, {packetWorld.Item2} draws", quick ? 500 : 200, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                PacketBuilder.Build(packetWorld.Item1, (ulong)i).ToArray();
+            }
+        });
+
+        // 5. Chronicle append throughput.
+        var chronicle = new Chronicle();
+        var actor = Resident.Human("Mira", Role.Maker);
+        var target = ElementId.New();
+        Bench("chronicle append", quick ? 50_000 : 1_000_000, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                chronicle.Append(new ChronicleEvent { Tick = 1, Actor = actor.Id, Layer = LayerId.Session, Kind = OpKind.Notice, Target = target, Batch = Guid.NewGuid(), Note = "n" });
+            }
+        });
+
+        // 6. Canonical hash of N entities.
+        var hashWorld = Scene(quick ? 500 : 2_000).Item1;
+        Bench($"canonical hash, {hashWorld.EntityCount} entities", quick ? 100 : 200, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                WorldJson.Hash(hashWorld);
+            }
+        });
+
+        // 7. World commit through the front door.
+        var commitWorld = WorldJson.Parse(File.ReadAllText(Path.Combine(Root(), "corpus", "worlds", "first-light", "world.body.json"))).Value;
+        var maker = Resident.Human("Mira", Role.Maker);
+        commitWorld.Join(maker);
+        var lamp = commitWorld.GetEntity(ElementId.Parse("018bcfe5680000000000000000000005"))!;
+        var tick = 0ul;
+        Bench("World.Commit, one field through the front door", quick ? 5_000 : 100_000, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                commitWorld.Tick = ++tick;
+                commitWorld.Commit(new SetField(lamp.Id, EntitySchema.PositionField, new VectorValue(i, 0, 0)), maker.Id, LayerId.Session);
+            }
+        });
+
+        // 8. Replication envelope round trip.
+        var ev = new Replication.EventFrame(1, 1, 1, 1, Replication.EventOp.SetField, 2, 4, """[1,2,3]"""u8.ToArray(), """[4,5,6]"""u8.ToArray(), "moved"u8.ToArray(), 3);
+        var encoded = ev.ToArray();
+        Bench("replication event encode+decode", quick ? 50_000 : 1_000_000, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                Replication.EventFrame.TryRead(encoded, out _, out _, out _);
+            }
+        });
+
+        // 9. Kindling parse+print of the Door vector.
+        var door = File.ReadAllText(Path.Combine(Root(), "specs", "kindling", "vectors", "door.kindling"));
+        Bench("Kindling parse+print, Door vector", quick ? 2_000 : 20_000, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                Kindling.Printer.Print(Kindling.Parser.Parse(door).Value);
+            }
+        });
+
+        Console.WriteLine();
+        Console.WriteLine("Numbers are from this machine only. No charter target is claimed met by them.");
+        return 0;
+    }
+
+    private static void Header()
+    {
+        Console.WriteLine("Hearth benchmarks");
+        Console.WriteLine($"  date        {DateTime.UtcNow:yyyy-MM-dd}");
+        Console.WriteLine($"  runtime     .NET {Environment.Version}");
+        Console.WriteLine($"  os          {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
+        Console.WriteLine($"  cpu         {Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "unknown"}");
+        Console.WriteLine($"  cores       {Environment.ProcessorCount} logical");
+        Console.WriteLine($"  build       {(Debugger.IsAttached ? "debugger attached (numbers not valid)" : "release, no debugger")}");
+        var gc = GC.GetConfigurationVariables().TryGetValue("Concurrent", out var concurrent) ? $"concurrent={concurrent}" : "workstation";
+        Console.WriteLine($"  gc          {gc}, server={GCSettings.IsServerGC}");
+        Console.WriteLine();
+    }
+
+    private static void Bench(string what, int inner, Action<int> body)
+    {
+        // Warm up: JIT everything the body touches.
+        for (var i = 0; i < 3; i++)
+        {
+            body(inner);
+        }
+
+        var samples = new double[Batches];
+        for (var b = 0; b < Batches; b++)
+        {
+            var watch = Stopwatch.StartNew();
+            body(inner);
+            watch.Stop();
+            samples[b] = watch.Elapsed.TotalMilliseconds * 1_000_000 / inner;
+        }
+
+        Array.Sort(samples);
+        var median = samples[Batches / 2];
+        var p95 = samples[(int)(Batches * 0.95)];
+        Report(what, median, p95, inner);
+    }
+
+    private static void Count(string what, double value) => Console.WriteLine($"  {what,-52} {value,10:0.000} count");
+
+    private static void Report(string what, double median, double? p95 = null, int? inner = null)
+    {
+        var unit = median >= 1_000_000 ? "ms" : median >= 1_000 ? "us" : "ns";
+        static double Scale(double v, string u) => u == "ms" ? v / 1_000_000 : u == "us" ? v / 1_000 : v;
+        var detail = inner is null ? string.Empty : $"   ({inner:N0} per batch)";
+        Console.WriteLine($"  {what,-52} {Scale(median, unit),10:0.00} {unit}{(p95 is null ? " average" : " median")}{(p95 is null ? string.Empty : $"   {Scale(p95.Value, unit),10:0.00} {unit} p95")}{detail}");
+    }
+
+    private sealed class SourceNode(string name) : SignalNode(name)
+    {
+        public double Value { get; set; }
+
+        public void Bump() => Value++;
+
+        protected override void Evaluate()
+        {
+        }
+    }
+
+    /// <summary>A node that sums its inputs. Counts its evaluations so a benchmark reports what ran, not what was assumed.</summary>
+    private sealed class SumNode(string name) : SignalNode(name)
+    {
+        private readonly List<SignalNode> _inputs = [];
+
+        public double Value { get; private set; }
+
+        public SumNode Depends(params SignalNode[] nodes)
+        {
+            DependsOn(nodes);
+            _inputs.AddRange(nodes);
+            return this;
+        }
+
+        private static double ValueOf(SignalNode n) => n switch
+        {
+            SumNode s => s.Value,
+            SourceNode r => r.Value,
+            _ => 0,
+        };
+
+        protected override void Evaluate() => Value = _inputs.Sum(ValueOf);
+    }
+
+    private static (SourceNode Root, ReactiveGraph Graph, SignalNode[] Nodes) Chain(int length)
+    {
+        var graph = new ReactiveGraph();
+        var root = new SourceNode("root");
+        graph.Add(root);
+        var nodes = new List<SignalNode> { root };
+        SumNode previous = null!;
+        for (var i = 0; i < length; i++)
+        {
+            var node = new SumNode($"n{i}").Depends(previous ?? (SignalNode)root);
+            graph.Add(node);
+            nodes.Add(node);
+            previous = node;
+        }
+
+        graph.Evaluate();
+        return (root, graph, nodes.ToArray());
+    }
+
+    private static (SourceNode Root, ReactiveGraph Graph, SignalNode[] Nodes) Fan(int leaves)
+    {
+        var graph = new ReactiveGraph();
+        var root = new SourceNode("root");
+        graph.Add(root);
+        var nodes = new List<SignalNode> { root };
+        for (var i = 0; i < leaves; i++)
+        {
+            var leaf = new SumNode($"leaf{i}").Depends(root);
+            graph.Add(leaf);
+            nodes.Add(leaf);
+        }
+
+        graph.Evaluate();
+        return (root, graph, nodes.ToArray());
+    }
+
+    /// <summary>A world with N entities under the room, each carrying a mesh: a scene of N draws.</summary>
+    private static (World, int) Scene(int draws)
+    {
+        var world = WorldJson.Parse(File.ReadAllText(Path.Combine(Root(), "corpus", "worlds", "first-light", "world.body.json"))).Value;
+        var maker = Resident.Human("Mira", Role.Maker);
+        world.Join(maker);
+        var room = world.GetEntity(ElementId.Parse("018bcfe5680000000000000000000002"))!;
+        var meshId = 1;
+        var set = new List<Change>();
+        for (var i = 0; i < draws; i++)
+        {
+            set.Add(new AddEntity(room.Id, Name: $"Chair {i}", Fields: new Dictionary<int, Value> { [EntitySchema.PositionField] = new VectorValue(i % 50, 0, i / 50) }));
+        }
+
+        var receipt = world.Commit(ChangeSet.Of(set), maker.Id, LayerId.Session);
+        var components = new List<Change>();
+        foreach (var id in receipt.Value.CreatedEntities)
+        {
+            components.Add(new AddComponent(id, "core.mesh", 1, new Dictionary<int, Value> { [meshId] = new AssetValue(ContentHash.Of("bench/mesh"), "hmesh") }));
+        }
+
+        world.Commit(ChangeSet.Of(components), maker.Id, LayerId.Session);
+        return (world, draws + 3);
+    }
+
+    private static string Root()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Hearth.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new DirectoryNotFoundException("Hearth.slnx not found");
+    }
+}

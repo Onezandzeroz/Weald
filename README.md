@@ -57,16 +57,48 @@ prints the tick count, the chronicle length, the packet the renderer would recei
 content hash. The hash must equal the one in `corpus/worlds/first-light/world.sha256`; the
 `hearth hash` command prints it for any record.
 
+## Join a world as an agent
+
+```sh
+dotnet run --project host/Hearth.Host -- host run corpus/worlds/first-light --listen 127.0.0.1:42400 --agent scout
+```
+
+The host prints one token per agent. An agent presents it over Threshold (NDJSON JSON-RPC on
+localhost TCP), lists its tools, reads the scene, writes to its draft and chats. The smoke test
+does all of this against a real host and checks every step:
+
+```sh
+py -3.10 sdks/python/smoke_threshold.py
+```
+
+## Measure
+
+```sh
+dotnet run -c Release --project tools/benchmarks
+```
+
+Every number is printed with the machine and the runtime, and where the kernel counts its own
+work the count is printed beside the time. Results from one machine are in
+[docs/05-product/05-phase-0-benchmarks.md](docs/05-product/05-phase-0-benchmarks.md).
+
 ## Layout
 
 | Path | Holds |
 |---|---|
 | `kernel/` | `Hearth.Kernel` and its tests |
 | `presentation/` | `Hearth.Presentation` and its tests |
-| `host/` | `Hearth.Host`, the `hearth` command line |
+| `host/` | `Hearth.Host`, the `hearth` command line, the Threshold server, the replication loopback, and their tests |
+| `replication/` | `Hearth.Replication`: the envelope codec. Links no kernel types |
+| `kindling/` | `Hearth.Kindling`: the structure parser and canonical printer. Links no kernel types |
 | `specs/entity-schema/` | The schema meta-schema (JSON Schema 2020-12) and its vectors |
 | `specs/presentation/` | The presentation contract and its golden-byte vectors |
+| `specs/threshold/` | The Threshold protocol wire contract |
+| `specs/replication/` | The replication protocol wire contract |
+| `specs/kindling/` | The Kindling grammar and its vectors |
 | `corpus/worlds/` | Frozen fixtures. Each holds a world body and its hash |
+| `sdks/python/` | The Threshold client and the end-to-end smoke test, standard library only |
+| `tools/benchmarks/` | The micro-benchmarks and their results from this machine |
+| `tools/chisel-spike/` | The scripts that drove the modelling engine, and the grammar it exported |
 | `docs/` | The planning documents, by volume |
 | `Directory.Build.props` | Shared build properties for every project |
 | `global.json` | The SDK version the build expects |
@@ -85,6 +117,9 @@ The charter makes promises. Each is a test that fails when the promise is broken
 | 9. Accountability | `AccountabilityTests`: every agent mutation is in the chronicle and names the agent; a promotion keeps the author and names who approved it |
 | Replay | `ChronicleTests`: state at N plus the events after it is state at M |
 | Architecture | `ArchitectureTests`: checked against the compiled assemblies, not the source |
+| One front door, for agents too | `ThresholdSessionTests`: a scope refusal names the scope and the reason; a tier the policy refuses is refused at authenticate; the rate limit is a typed error with a retry time |
+| Replication is lossless | `LoopbackTests`: after snapshot plus batches the participant hashes identically to the Keeper; a malformed batch is refused whole; a replayed batch is a conflict |
+| Kindling is its own fixed point | `KindlingVectorTests`: the Door Ember prints byte for byte after a parse; the printer is a fixed point of the parser |
 
 ## Specifications
 
@@ -92,9 +127,9 @@ The charter makes promises. Each is a test that fails when the promise is broken
 |---|---|
 | [Entity schema](specs/entity-schema/) | v0, normative. Meta-schema and 17 vectors |
 | [Presentation contract](specs/presentation/README.md) | v1, normative. Layout, five golden-byte vectors |
-| Threshold protocol | v0, in progress |
-| Replication protocol | v0, in progress |
-| Kindling grammar | v0, in progress |
+| [Threshold protocol](specs/threshold/README.md) | v0, normative. Wire contract; 8 session tests and a 34-check end-to-end smoke test |
+| [Replication protocol](specs/replication/README.md) | v0, normative. Envelope, frame kinds, event encoding; the loopback proves identical hashes |
+| [Kindling grammar](specs/kindling/README.md) | v0, normative. EBNF, printer rules, 8 vectors; structure parser and canonical printer |
 
 ## Conventions
 

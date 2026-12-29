@@ -1,0 +1,4 @@
+# A mug: a body with a shell and a handle.
+body = cyl(r=0.04, h=0.095, segs=48) | shell(t=0.004, open_top=true)
+handle = torus(R=0.028, r=0.006, segs=32) | rot(90, 0, 0) | move(0.046, 0, 0.0475) | intersect(box(0.02, 0.02, 0.06, at=(0.046, 0, 0.0475)))
+mug = body | add(handle)

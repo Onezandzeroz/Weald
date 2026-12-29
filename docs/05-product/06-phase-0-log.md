@@ -1,0 +1,102 @@
+---
+title: "Phase 0 log"
+volume: product
+status: draft
+version: "0.1"
+updated: 2026-12-29
+---
+
+# Phase 0 log
+
+One row per Phase 0 work item, with what exists, what is verified, and what is blocked and on
+what. Written at the end of the first building session. The repository is the evidence: every
+"verified" below names a test or a command that a reader can run.
+
+Status words mean: **done** (the output exists and is verified), **partial** (some of the output
+exists; the rest is named), **blocked** (cannot run on the available machine; what it needs is
+named), **not started**.
+
+## The ten rows
+
+| Work | Status | What exists | Verified by |
+|---|---|---|---|
+| Measurement week | **blocked** | Nothing. The protocol is written in the charter. | Needs a person with Resonite and a headset. |
+| Specifications v0 | **done** | Five specs under `specs/`: entity-schema (meta-schema, 17 vectors), presentation (layout, 5 golden-byte vectors), threshold (wire contract), replication (wire contract, envelope, event encoding), kindling (EBNF, printer rules, 8 vectors). | 9 + 8 + 4 + 9 vector and contract tests read the vectors, so spec and code cannot drift. |
+| Renderer spike | **blocked** | The presentation contract the renderer will implement, with a codec proven against hostile input. No renderer. | Needs Godot and Unity installed and a person to wear a headset. Gate G1 is open. |
+| Kernel skeleton | **done** | Entity tree, components, relations with the three on-removed rules, opinion layers, the one front door, permissions across four sources, the chronicle with replay, canonical form and content hash, the signals-first reactive core with the 60 Hz five-phase tick loop, records and stores, the packet builder, the headless host. `dotnet test` is green headless with no renderer. | 114 kernel tests; charter commitments 3, 4, 5, 6, 7, 9 and replay are tests; architecture rules are checked against compiled metadata. |
+| Voice spike | **blocked** | Nothing. | Needs API keys for three provider combinations. |
+| Proof of process study | **not started** | The questions are listed in the research. | Needs a researcher and provider contacts. |
+| Legal review | **blocked** | The four accountability questions are in [Independent AI residents](../04-ai/02-independent-ai-residents.md). | Needs counsel. |
+| Trust ladder design | **done** | [Trust ladder for AI residents](../04-ai/10-trust-ladder.md): numeric limits per tier, a reputation formula with a worked example, the enforcement table, the complaint and appeal process. The kernel already enforces the tier admission, the per-tier scopes and the per-minute rate. | Written before any agent has registered. The formula's worked example is checked arithmetically. |
+| Chisel spike | **partial** | [Chisel spike results](07-chisel-spike-results.md). The v0.6.0 Windows release, SHA-256 verified against the published digest, driven as a CLI and as an MCP server over stdio, timed on this machine: 5.77 ms in-process, 14.82 ms per CLI spawn, 3.28 ms per call over a long-lived MCP process. The GBNF grammar exported. The critique lint shown catching a real flaw. | The roadmap's row asks for the **C ABI bound from .NET at a pinned commit**. The Windows release has no C ABI library; the binding needs the Rust crate and a Rust toolchain. Driving the executables measures the engine, not the binding. |
+| Murmur spike | **blocked** | Nothing. | Needs Rust and a C++ toolchain to build the engine. |
+
+## What the first session added beyond the rows
+
+- **Threshold protocol v0 implemented.** A server (NDJSON JSON-RPC over localhost TCP), seven
+  Phase 0 tools with capability checks, the budget header, untrusted marking of resident text,
+  and a Python client that joins a headless world and reads a scene. A 34-check end-to-end smoke
+  test runs host and agent in one command. This is the Phase 1 "Threshold" row's first slice.
+- **Replication v0 over a loopback.** A Keeper's chronicle reaches a participant as snapshot plus
+  batches through the spec's envelope, and the participant's replica hashes identically to the
+  Keeper's. Atomic change sets stay atomic on the wire; a malformed batch is refused whole.
+- **Kindling's structure parser and canonical printer.** The Door Ember from the behaviour design
+  prints byte for byte after a parse. The printer is a fixed point of the parser. Expressions and
+  bodies are kept verbatim for the Phase 1 VM.
+- **The first corpus fixture**, `first-light`, frozen at
+  `ed123be6a436586cfd7f8e29d903eff5040c42fd6e38c9d27642530757de4d46`.
+- **Benchmarks on this machine**, in [Phase 0 benchmarks](05-phase-0-benchmarks.md), with the
+  kernel's own evaluation counts printed beside the times so the numbers cannot drift from what
+  ran.
+
+## Bugs the tests found
+
+Each of these was found by a test written to prove something else, which is the point of writing
+the commitments as tests.
+
+- A world written by hand or by another tool loaded with an **empty tree**: the loader trusted the
+  document's own `children` and `components` lists instead of deriving them from `parent` and
+  `owner`. Now `parent` and `owner` are the source of truth, declared order is kept, and stale
+  lists are repaired.
+- A corrupt record could crash the world loader with an untyped `KeyNotFoundException`
+  (a component without `schema` or `major`). Now a typed `FormatError` naming the path. Found by
+  the decoder fuzz.
+- A draft opinion on a shared entity's position did not reach the drafter's own render packet:
+  the transform walk read shared fields only. Now a view-aware walk.
+- `events.since(0)` returned `Gone`. Sequence 0 means "from the beginning"; it is gone only when
+  events were dropped before the requested point.
+- A chat line was recorded as a system alert, so agents subscribed to `world.delta` never saw
+  it. Chat is its own event, gated by `social.read`.
+- A replication event was written 12 bytes short: the writer assigned an offset where it should
+  have added, so two fields were written over the header.
+- The disk record listing threw if one file was corrupt.
+
+## Decisions taken in this session
+
+These were taken to keep moving and are easy to change. Each is a starting value, not a
+conviction.
+
+- **.NET 10** for the kernel, with the SDK installed per user (`~/.dotnet`) and no admin rights.
+  The roadmap left the kernel language open.
+- **NDJSON over TCP on localhost** for Threshold v0. The design's WebSocket transport comes with
+  the desktop client in Phase 1.
+- **A local pre-shared token** for Threshold v0 authentication, minted by the host per agent at
+  start-up. The design's OAuth flow fills the same `authenticate(token)` shape.
+- **v0 authentication is by token the operator hands over.** There is no registry yet.
+- **Schemas for native components are embedded JSON**, loaded by `SchemaRegistry.CreateDefault`.
+  The Phase 1 "schemas from source generators" row replaces the hand-written files.
+- **The canonical hash serialises the whole world.** Fine for Phase 0; the benchmarks document
+  says why it is the first thing to make incremental.
+
+## The gate
+
+**Gate G1** (the renderer decision, end of week 4) is **open** and cannot close on this machine.
+Everything that does not depend on it has been built to the protocol boundary: the presentation
+contract is frozen with golden vectors, and a Godot or Unity backend implements that contract
+without touching the kernel.
+
+## Environment note
+
+The first `dotnet` run created an ASP.NET development certificate in the current user's
+certificate store. Nothing in Hearth uses it; it is a side effect of the SDK's first-run
+experience. It can be removed with `dotnet dev-certs https --clean`.

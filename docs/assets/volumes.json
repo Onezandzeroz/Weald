@@ -62,7 +62,8 @@
       "04-ai/06-voice-and-ai-avatars.md",
       "04-ai/07-forge-worldbuilding-copilot.md",
       "04-ai/08-inference-gateway-and-economics.md",
-      "04-ai/09-safety-governance-and-law.md"
+      "04-ai/09-safety-governance-and-law.md",
+      "04-ai/10-trust-ladder.md"
     ]
   },
   {
@@ -79,7 +80,10 @@
       "05-product/02-roadmap-and-staffing.md",
       "05-product/03-success-metrics.md",
       "05-product/04-risks-and-mitigations.md",
-      "05-product/05-resident-experience-and-platform-services.md"
+      "05-product/05-resident-experience-and-platform-services.md",
+      "05-product/05-phase-0-benchmarks.md",
+      "05-product/06-phase-0-log.md",
+      "05-product/07-chisel-spike-results.md"
     ]
   },
   {

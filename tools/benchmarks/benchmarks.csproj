@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Hearth.Benchmarks</RootNamespace>
+    <AssemblyName>hearth-bench</AssemblyName>
+    <RollForward>LatestMinor</RollForward>
+    <Description>Hearth-side micro-benchmarks. Hand-rolled on purpose: the solution adds no package beyond the test stack.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\kernel\Hearth.Kernel\Hearth.Kernel.csproj" />
+    <ProjectReference Include="..\..\presentation\Hearth.Presentation\Hearth.Presentation.csproj" />
+    <ProjectReference Include="..\..\replication\Hearth.Replication\Hearth.Replication.csproj" />
+    <ProjectReference Include="..\..\kindling\Hearth.Kindling\Hearth.Kindling.csproj" />
+  </ItemGroup>
+
+</Project>
