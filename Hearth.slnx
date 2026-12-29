@@ -3,6 +3,10 @@
     <Project Path="host/Hearth.Host/Hearth.Host.csproj" />
     <Project Path="host/Hearth.Host.Tests/Hearth.Host.Tests.csproj" />
   </Folder>
+  <Folder Name="/kindling/">
+    <Project Path="kindling/Hearth.Kindling/Hearth.Kindling.csproj" />
+    <Project Path="kindling/Hearth.Kindling.Tests/Hearth.Kindling.Tests.csproj" />
+  </Folder>
   <Folder Name="/kernel/">
     <Project Path="kernel/Hearth.Kernel/Hearth.Kernel.csproj" />
     <Project Path="kernel/Hearth.Kernel.Tests/Hearth.Kernel.Tests.csproj" />

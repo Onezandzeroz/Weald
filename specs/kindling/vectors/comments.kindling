@@ -1,0 +1,12 @@
+pack hearth.door
+
+// A door that opens for the people it knows.
+ember Door {
+  // How far the hinge goes.
+  param openAngle: Angle = 95 deg
+
+  // Whether the handle turns.
+  input locked: Bool = false
+
+  output isOpen: Bool = !locked
+}

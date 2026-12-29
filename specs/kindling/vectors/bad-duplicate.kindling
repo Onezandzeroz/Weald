@@ -1,0 +1,6 @@
+pack hearth.dupe
+
+ember Twice {
+  param open: Bool = false
+  state open: Bool = true
+}

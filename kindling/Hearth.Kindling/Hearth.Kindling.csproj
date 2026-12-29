@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Hearth.Kindling</RootNamespace>
+    <Description>The Kindling grammar: the canonical text form of an Ember. A parser and a canonical printer for the same model the graph shows. Links no kernel types.</Description>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,23 @@
+pack hearth.bell
+
+ember Bell {
+  event rung(who: Resident)
+
+  state count: Int (sync: keeper) = 0
+
+  on Touch.tapped(who) when count < 3 ->
+    count := count + 1
+    rung(who)
+
+  on rung(who) ->
+    log(who)
+
+  fun reset() { count := 0 }
+  fun add(n, by) { count := count + n }
+
+  test "rings three times" {
+    given count = 0
+    when  Touch.tapped(alice)
+    expect count == 1
+  }
+}

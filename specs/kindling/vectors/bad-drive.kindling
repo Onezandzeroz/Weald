@@ -1,0 +1,7 @@
+pack hearth.bad
+
+ember Wrong {
+  signal angle: Float = 1
+
+  drive rotation := angle
+}

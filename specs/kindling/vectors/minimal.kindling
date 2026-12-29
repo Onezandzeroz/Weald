@@ -1,0 +1,5 @@
+pack hearth.lamp
+
+ember Lamp {
+  param brightness: Float = 1
+}

@@ -1,0 +1,9 @@
+pack hearth.sync
+
+ember Every {
+  state a: Int (sync: local) = 0
+  state b: Int (sync: owner) = 1
+  state c: Int (sync: keeper) = 2
+  state d: Float (sync: stream) = 3
+  state e: Int = 4
+}
