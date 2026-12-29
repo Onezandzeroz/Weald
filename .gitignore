@@ -486,3 +486,6 @@ $RECYCLE.BIN/
 
 __pycache__/
 *.pyc
+
+# Intermediates from docs/tools/build_pdfs.py; regenerate with the script.
+docs/pdf/.build/
