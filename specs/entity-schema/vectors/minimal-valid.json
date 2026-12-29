@@ -1,0 +1,5 @@
+{
+  "description": "A schema needs only a name, a major, a minor and a fields array. Zero fields is legal: an empty marker component.",
+  "register": [ { "name": "test.marker", "major": 1, "minor": 0, "fields": [] } ],
+  "expect": "ok"
+}

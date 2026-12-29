@@ -1,0 +1,5 @@
+{
+  "description": "A relation belongs on a ref, list(ref) or set(ref) field.",
+  "register": [ { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "a", "type": "int", "relation": { "kind": "link", "cardinality": "one", "onRemoved": "clear" } } ] } ],
+  "expect": { "code": "SchemaViolation", "path": "fields[1]", "contains": "relation" }
+}

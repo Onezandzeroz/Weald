@@ -1,0 +1,23 @@
+{
+  "description": "A stereo frame with one shadow-casting draw, one spot light, one bone pose, one panel and one particle system. Ids are little-endian on the wire; the JSON spells them as big-endian hex for readability.",
+  "packet": {
+    "frame": 1, "tick": 60, "viewCount": 2, "flags": "fullReload",
+    "draws": [
+      { "entityId": "0x018f3a7c2b9d4e6fa1b2c3d4e5f60718", "meshHash": "0x00000000000000000000000000000001", "materialHash": "0x00000000000000000000000000000002",
+        "transform": [1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, -2.25, 3.125], "flags": "castsShadow" }
+    ],
+    "lights": [
+      { "entityId": "0x018f3a7c2b9d4e6fa1b2c3d4e5f60719", "kind": "spot", "position": [1.5, -2.25, 3.125], "direction": [0, -1, 0], "color": [1, 0.5, 0.25], "range": 12.5, "angle": 45 }
+    ],
+    "poses": [
+      { "entityId": "0x018f3a7c2b9d4e6fa1b2c3d4e5f6071a", "boneId": 7, "localRotation": [0, 0, 0, 1], "localPosition": [0.1, 0.2, 0.3] }
+    ],
+    "ui": [
+      { "panelId": "0x018f3a7c2b9d4e6fa1b2c3d4e5f6071b", "textureHash": "0x00000000000000000000000000000003", "rect": [0, 0, 1, 1] }
+    ],
+    "particles": [
+      { "systemId": "0x018f3a7c2b9d4e6fa1b2c3d4e5f6071c", "stateHash": "0x00000000000000000000000000000004", "position": [4, 5, 6] }
+    ]
+  },
+  "hex": "010001000000000000003c000000000000000201000100000001000100010001001807f6e5d4c3b2a16f4e9d2b7c3a8f0101000000000000000000000000000000020000000000000000000000000000000000803f0000000000000000000000000000803f0000000000000000000000000000803f0000c03f000010c000004840011907f6e5d4c3b2a16f4e9d2b7c3a8f01020000c03f000010c00000484000000000000080bf000000000000803f0000003f0000803e00004841000034421a07f6e5d4c3b2a16f4e9d2b7c3a8f01070000000000000000000000000000000000803fcdcccc3dcdcc4c3e9a99993e1b07f6e5d4c3b2a16f4e9d2b7c3a8f010300000000000000000000000000000000000000000000000000803f0000803f1c07f6e5d4c3b2a16f4e9d2b7c3a8f0104000000000000000000000000000000000080400000a0400000c040"
+}

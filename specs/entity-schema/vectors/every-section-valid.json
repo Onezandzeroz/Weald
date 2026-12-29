@@ -1,0 +1,26 @@
+{
+  "description": "Fields with every attribute, reserved ids, events, actions, needs, interfaces and affordances all parse and round-trip.",
+  "register": [
+    {
+      "name": "test.lamp",
+      "major": 3,
+      "minor": 2,
+      "description": "A lamp bound by interface.",
+      "reserved": [7, 8],
+      "fields": [
+        { "id": 1, "name": "switch", "type": "ref(iface:core.IToggle)", "replication": "lww", "relation": { "kind": "interface", "cardinality": "one", "onRemoved": "clear" } },
+        { "id": 2, "name": "tint", "type": "color", "default": [1, 0.5, 0.25, 1], "hint": "Glass colour." },
+        { "id": 3, "name": "brightness", "type": "float", "default": 800, "unit": "lumen" },
+        { "id": 4, "name": "parts", "type": "set(ref(component))", "relation": { "kind": "link", "cardinality": "many", "onRemoved": "clear" } },
+        { "id": 5, "name": "levels", "type": "map(string, float)", "default": { "low": 0.2, "high": 1 } },
+        { "id": 6, "name": "litFor", "type": "duration", "default": 0 }
+      ],
+      "events": [ { "id": 1, "name": "onFlicker", "params": { "level": "float" } } ],
+      "actions": [ { "id": 1, "name": "dim", "params": { "to": "float", "over": "duration" } } ],
+      "needs": ["audio.play"],
+      "implements": ["core.ILight"],
+      "affordances": ["read"]
+    }
+  ],
+  "expect": "ok"
+}

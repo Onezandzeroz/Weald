@@ -1,0 +1,13 @@
+{
+  "name": "core.light",
+  "major": 1,
+  "minor": 0,
+  "description": "A light in the scene. Directional lights use direction, point lights use range, spot lights use both range and angle.",
+  "fields": [
+    { "id": 1, "name": "kind", "type": "enum(core.lightKind)", "default": "point", "hint": "directional, point or spot." },
+    { "id": 2, "name": "color", "type": "color", "default": [1, 1, 1, 1] },
+    { "id": 3, "name": "intensity", "type": "float", "default": 1, "unit": "candela" },
+    { "id": 4, "name": "range", "type": "float", "default": 10, "unit": "metre" },
+    { "id": 5, "name": "angle", "type": "float", "default": 45, "unit": "degree", "hint": "Half-angle of the cone. Spot lights only." }
+  ]
+}

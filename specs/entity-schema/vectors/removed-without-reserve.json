@@ -1,0 +1,8 @@
+{
+  "description": "Removing a field without reserving its id lets a later version reuse it, which the discipline forbids.",
+  "register": [
+    { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "a", "type": "int" }, { "id": 2, "name": "b", "type": "int" } ] },
+    { "name": "test.bad", "major": 1, "minor": 1, "fields": [ { "id": 1, "name": "a", "type": "int" } ] }
+  ],
+  "expect": { "code": "SchemaViolation", "path": "reserved", "contains": "not reserved" }
+}

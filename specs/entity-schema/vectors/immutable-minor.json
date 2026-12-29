@@ -1,0 +1,8 @@
+{
+  "description": "A published minor version is immutable. Registering the same version with different content is refused.",
+  "register": [
+    { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "a", "type": "int" } ] },
+    { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "a", "type": "int" }, { "id": 2, "name": "b", "type": "int" } ] }
+  ],
+  "expect": { "code": "SchemaViolation", "path": null, "contains": "immutable" }
+}

@@ -1,0 +1,5 @@
+{
+  "description": "Ids 19000 to 19999 belong to the kernel.",
+  "register": [ { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 19005, "name": "a", "type": "int" } ] } ],
+  "expect": { "code": "SchemaViolation", "path": "fields[19005]", "contains": "kernel" }
+}

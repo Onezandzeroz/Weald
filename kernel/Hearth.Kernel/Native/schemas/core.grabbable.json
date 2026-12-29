@@ -1,0 +1,16 @@
+{
+  "name": "core.grabbable",
+  "major": 1,
+  "minor": 0,
+  "description": "Lets hands and agents pick the entity up. A hand closing in VR and an agent calling grab both produce an intent the Keeper decides; grabbing transfers the ownership lease and releasing ends it.",
+  "implements": ["core.IGrabbable"],
+  "affordances": ["grasp"],
+  "fields": [
+    { "id": 1, "name": "holdPose", "type": "string", "default": "default", "hint": "The named grip in the rig's pose set." },
+    { "id": 2, "name": "heldBy", "type": "ref(entity)", "replication": "keeper", "relation": { "kind": "owner", "cardinality": "one", "onRemoved": "clear" }, "hint": "The holder, or none. The lease follows this field." }
+  ],
+  "events": [
+    { "id": 1, "name": "onGrabbed", "params": { "who": "ref(entity)" } },
+    { "id": 2, "name": "onReleased" }
+  ]
+}

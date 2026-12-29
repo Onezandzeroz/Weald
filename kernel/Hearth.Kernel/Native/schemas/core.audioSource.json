@@ -1,0 +1,20 @@
+{
+  "name": "core.audioSource",
+  "major": 1,
+  "minor": 0,
+  "description": "Plays an audio clip at the entity's transform. Each listener mixes for its own position; the audio graph is kernel data.",
+  "fields": [
+    { "id": 1, "name": "clip", "type": "asset(audio)", "replication": "lww" },
+    { "id": 2, "name": "volume", "type": "float", "default": 1, "unit": "linear", "hint": "0 to 1." },
+    { "id": 3, "name": "loop", "type": "bool", "default": false },
+    { "id": 4, "name": "playing", "type": "bool", "default": false, "replication": "keeper", "hint": "The Keeper decides playback state so every listener agrees." }
+  ],
+  "actions": [
+    { "id": 1, "name": "play" },
+    { "id": 2, "name": "pause" },
+    { "id": 3, "name": "seek", "params": { "time": "duration" } }
+  ],
+  "events": [
+    { "id": 1, "name": "onFinished" }
+  ]
+}

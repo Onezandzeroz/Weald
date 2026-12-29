@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Hearth.Presentation</RootNamespace>
+    <Description>The presentation contract between the Hearth kernel and any renderer: render packets in, input events out. Links no kernel types.</Description>
+  </PropertyGroup>
+
+</Project>

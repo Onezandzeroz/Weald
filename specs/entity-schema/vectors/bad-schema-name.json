@@ -1,0 +1,5 @@
+{
+  "description": "Schema names are dotted with lowercase-leading segments, so the first segment names the owning module.",
+  "register": [ { "name": "Lamp", "major": 1, "minor": 0, "fields": [] } ],
+  "expect": { "code": "SchemaViolation", "path": "name", "contains": "dotted" }
+}

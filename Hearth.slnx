@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/host/">
+    <Project Path="host/Hearth.Host/Hearth.Host.csproj" />
+  </Folder>
+  <Folder Name="/kernel/">
+    <Project Path="kernel/Hearth.Kernel.Tests/Hearth.Kernel.Tests.csproj" />
+    <Project Path="kernel/Hearth.Kernel/Hearth.Kernel.csproj" />
+  </Folder>
+  <Folder Name="/presentation/">
+    <Project Path="presentation/Hearth.Presentation.Tests/Hearth.Presentation.Tests.csproj" />
+    <Project Path="presentation/Hearth.Presentation/Hearth.Presentation.csproj" />
+  </Folder>
+</Solution>

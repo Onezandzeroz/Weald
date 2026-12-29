@@ -1,0 +1,5 @@
+{
+  "description": "Two fields cannot share an id.",
+  "register": [ { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "a", "type": "int" }, { "id": 1, "name": "b", "type": "int" } ] } ],
+  "expect": { "code": "SchemaViolation", "path": "fields[1]", "contains": "appears twice" }
+}

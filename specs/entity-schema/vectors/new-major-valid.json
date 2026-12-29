@@ -1,0 +1,8 @@
+{
+  "description": "A new major version is a new family. It may change anything, and the old major keeps resolving.",
+  "register": [
+    { "name": "test.door", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "angle", "type": "float" } ] },
+    { "name": "test.door", "major": 2, "minor": 0, "fields": [ { "id": 1, "name": "angle", "type": "duration" } ] }
+  ],
+  "expect": "ok"
+}

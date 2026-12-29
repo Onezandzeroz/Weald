@@ -1,0 +1,118 @@
+[
+  {
+    "id": "00-executive-brief",
+    "output": "Hearth-00-Executive-Brief",
+    "title": "Hearth: Executive Brief",
+    "subtitle": "A shared home in virtual reality where humans and AI agents are both residents. The whole plan in one read.",
+    "covernote": "Codenames such as Hearth, Ember, Kindling, Threshold and Forge are working names. Status: draft for review.",
+    "files": [
+      "00-executive/01-executive-brief.md",
+      "00-executive/02-glossary.md"
+    ]
+  },
+  {
+    "id": "01-research-dossier",
+    "output": "Hearth-01-Research-Dossier",
+    "title": "Research Dossier: Neos VR and Resonite",
+    "subtitle": "What Frooxius built, why it worked, where it hurt, and what the field learned since. The evidence behind the Hearth design.",
+    "covernote": "Claims carry the labels [Verified], [Secondary] and [Inferred]. Wiki extracts are CC BY-SA 4.0, Yellow Dog Man Studios.",
+    "files": [
+      "01-research/01-history-and-timeline.md",
+      "01-research/02-how-frooxengine-works.md",
+      "01-research/03-logic-and-ui-systems.md",
+      "01-research/04-lessons-learned.md",
+      "01-research/05-prior-art-clean-platforms.md",
+      "01-research/06-landscape-ai-residents.md"
+    ]
+  },
+  {
+    "id": "02-architecture",
+    "output": "Hearth-02-Architecture",
+    "title": "Hearth Architecture",
+    "subtitle": "The kernel, the data model, the behaviour system, replication, persistence, UI, avatars, runtime, security, the two native engines (Chisel for modelling and Murmur for speech), values, bridges and extensions, and the content surface from materials to capture.",
+    "covernote": "Design documents. Each one names the failure it prevents and the decision record behind it.",
+    "files": [
+      "03-architecture/01-system-overview.md",
+      "03-architecture/02-entity-schema-and-prototypes.md",
+      "03-architecture/03-behaviour-system.md",
+      "03-architecture/04-replication-and-sessions.md",
+      "03-architecture/05-persistence-records-and-assets.md",
+      "03-architecture/06-ui-framework.md",
+      "03-architecture/07-avatar-and-embodiment.md",
+      "03-architecture/08-runtime-services-and-renderer-contract.md",
+      "03-architecture/09-identity-permissions-and-security.md",
+      "03-architecture/10-modelling-with-chisel.md",
+      "03-architecture/11-speech-input-with-murmur.md",
+      "03-architecture/12-values-bridges-and-extensions.md",
+      "03-architecture/13-materials-media-and-capture.md"
+    ]
+  },
+  {
+    "id": "03-ai-residents",
+    "output": "Hearth-03-AI-Residents",
+    "title": "Hearth: AI Residents",
+    "subtitle": "How software becomes a resident with a body, a charter, a budget and a memory, and how the people around it stay in control.",
+    "covernote": "Legal and regulatory notes are planning input, not legal advice. Each needs counsel before launch.",
+    "files": [
+      "04-ai/01-ai-architecture-overview.md",
+      "04-ai/02-independent-ai-residents.md",
+      "04-ai/03-threshold-agent-protocol.md",
+      "04-ai/04-perception-and-action.md",
+      "04-ai/05-agent-runtime-and-memory.md",
+      "04-ai/06-voice-and-ai-avatars.md",
+      "04-ai/07-forge-worldbuilding-copilot.md",
+      "04-ai/08-inference-gateway-and-economics.md",
+      "04-ai/09-safety-governance-and-law.md"
+    ]
+  },
+  {
+    "id": "04-vision-and-product",
+    "output": "Hearth-04-Vision-and-Product",
+    "title": "Hearth: Vision and Product",
+    "subtitle": "Why Hearth exists, who it serves, the measurable promises, the first release, the roadmap and the risks.",
+    "covernote": "Targets marked \"to be measured\" are replaced by Phase 0 measurements before any promise is called met.",
+    "files": [
+      "02-vision/01-vision-and-principles.md",
+      "02-vision/02-residents-and-personas.md",
+      "02-vision/03-the-ten-x-charter.md",
+      "05-product/01-mvp-definition.md",
+      "05-product/02-roadmap-and-staffing.md",
+      "05-product/03-success-metrics.md",
+      "05-product/04-risks-and-mitigations.md",
+      "05-product/05-resident-experience-and-platform-services.md"
+    ]
+  },
+  {
+    "id": "05-decision-records",
+    "output": "Hearth-05-Decision-Records",
+    "title": "Hearth: Decision Records",
+    "subtitle": "Nine decisions that would be expensive to reverse, with the evidence, the consequences and the options that lost.",
+    "covernote": "Records are proposed until the gate named inside each one confirms them.",
+    "files": [
+      "06-decisions/README.md",
+      "06-decisions/0001-kernel-first-renderer-pluggable.md",
+      "06-decisions/0002-open-kernel-and-ip-posture.md",
+      "06-decisions/0003-schema-first-entity-model.md",
+      "06-decisions/0004-behaviours-as-typed-ports-with-text-duality.md",
+      "06-decisions/0005-ai-residents-as-first-class-principals.md",
+      "06-decisions/0006-independent-ai-accounts.md",
+      "06-decisions/0007-native-modelling-on-sculta.md",
+      "06-decisions/0008-native-speech-input-on-handy-engine.md",
+      "06-decisions/0009-completeness-against-a-checklist.md"
+    ]
+  },
+  {
+    "id": "06-appendices",
+    "output": "Hearth-06-Appendices",
+    "title": "Hearth: Appendices",
+    "subtitle": "Sources, a side-by-side comparison of Neos VR, Resonite and Hearth, a standards tracker, the local Neos install study, and the feature parity matrix that checks Hearth against every feature Resonite documents.",
+    "covernote": "The verbatim research reports behind these appendices live in docs/07-appendix/research-reports and are not printed here.",
+    "files": [
+      "07-appendix/01-sources.md",
+      "07-appendix/02-neos-vs-resonite-vs-hearth.md",
+      "07-appendix/03-standards-and-dependency-tracker.md",
+      "07-appendix/04-local-neos-install-study.md",
+      "07-appendix/05-resonite-feature-parity.md"
+    ]
+  }
+]

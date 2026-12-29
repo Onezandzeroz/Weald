@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Hearth.Kernel</RootNamespace>
+    <Description>The Hearth kernel: world model, reactive core, chronicle, persistence, Threshold. No engine types.</Description>
+  </PropertyGroup>
+
+  <!-- The kernel references the presentation contract and the base class library, nothing else.
+       Architecture tests in Hearth.Kernel.Tests enforce this. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\presentation\Hearth.Presentation\Hearth.Presentation.csproj" />
+  </ItemGroup>
+
+  <!-- The normative schema meta-schema and the native schemas travel with the kernel so they cannot drift. -->
+  <ItemGroup>
+    <None Include="..\..\specs\entity-schema\schema.meta.json" Link="specs\entity-schema\schema.meta.json" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Native\**\*.json" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,13 @@
+{
+  "description": "One frame of input: a headset pose (seven floats), a right-hand grip press (one byte), a left stick axis (one float) and desktop text (UTF-8).",
+  "batch": {
+    "frame": 1,
+    "events": [
+      { "device": "headset", "control": 0, "kind": "pose", "timestamp": 1234567890, "payloadHex": "0000803f000000000000000000000000" },
+      { "device": "rightHand", "control": 2, "kind": "button", "timestamp": 1234567891, "payloadHex": "01" },
+      { "device": "leftHand", "control": 9, "kind": "axis", "timestamp": 1234567892, "payloadHex": "000000bf" },
+      { "device": "desktop", "control": 0, "kind": "text", "timestamp": 1234567893, "payloadHex": "68656c6c6f" }
+    ]
+  },
+  "hex": "01000000000000000400000000000001d20296490000000010000000803f00000000000000000000000002020002d30296490000000001000101090003d4029649000000000400000000bf03000004d502964900000000050068656c6c6f"
+}

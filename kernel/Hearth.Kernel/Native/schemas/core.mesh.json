@@ -1,0 +1,13 @@
+{
+  "name": "core.mesh",
+  "major": 1,
+  "minor": 0,
+  "description": "Draws a mesh asset at the entity's transform. Assets are content-addressed, so the tenth copy of a mug costs nothing to upload.",
+  "fields": [
+    { "id": 1, "name": "mesh", "type": "asset(mesh)", "replication": "lww", "hint": "The mesh asset in the content-addressed store." },
+    { "id": 2, "name": "material", "type": "asset(material)", "replication": "lww", "hint": "The material asset. None uses the mesh's own." },
+    { "id": 3, "name": "castsShadow", "type": "bool", "default": true },
+    { "id": 4, "name": "transparent", "type": "bool", "default": false, "hint": "Draws after opaque geometry, sorted back to front." },
+    { "id": 5, "name": "uiLayer", "type": "bool", "default": false, "hint": "Draws in the interface layer above the scene." }
+  ]
+}

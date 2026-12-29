@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:hearth:schema:meta:0",
+  "title": "Hearth component schema, format 0",
+  "description": "The shape of every component schema, native or user-authored. The kernel enforces the same rules in code (Hearth.Kernel.Schema.SchemaJson); this document serves tools that never link the kernel. A field's id is permanent within a major version: add, never reuse, reserve on removal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "major", "minor", "fields"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-zA-Z0-9]*)+$",
+      "description": "Dotted name with at least two segments, each starting lowercase: core.transform. The first segment is the module that owns the schema."
+    },
+    "major": { "type": "integer", "minimum": 1, "description": "A major version may change anything. Within one major, fields are add-only." },
+    "minor": { "type": "integer", "minimum": 0 },
+    "description": { "type": "string" },
+    "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+    "reserved": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 1 },
+      "uniqueItems": true,
+      "description": "Field ids that were removed. They are never reused within this major version."
+    },
+    "events": { "type": "array", "items": { "$ref": "#/$defs/port" } },
+    "actions": { "type": "array", "items": { "$ref": "#/$defs/port" } },
+    "needs": { "type": "array", "items": { "type": "string" }, "description": "Capabilities the component or Ember calls. Checked at compile time against the world policy." },
+    "implements": { "type": "array", "items": { "type": "string" }, "description": "Interfaces this component satisfies, so relations can bind by capability." },
+    "affordances": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*$" }, "description": "What the thing is for, in machine-readable form: grasp, sit, open, read. Threshold turns these into tool descriptions." }
+  },
+  "$defs": {
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "type"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1, "maximum": 536870911, "description": "Permanent within the major version. 19000 to 19999 are reserved for the kernel." },
+        "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*$" },
+        "type": { "type": "string", "description": "Canonical type text: bool, int, float, string, enum(NAME), color, vector, quaternion, duration, time, asset(KIND), ref(entity), ref(component), ref(iface:NAME), list(T), map(K, V), set(T)." },
+        "default": { "description": "The value a new component starts with, in the bare form of the field's type. Absent means none." },
+        "replication": { "enum": ["none", "lww", "keeper", "append", "sequence", "stream"], "default": "none", "description": "none: local to each client. lww, keeper, append, sequence: reliable content channel with that conflict rule. stream: the lossy channel, latest wins." },
+        "unit": { "type": "string" },
+        "hint": { "type": "string" },
+        "relation": { "$ref": "#/$defs/relation" }
+      }
+    },
+    "relation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "cardinality", "onRemoved"],
+      "properties": {
+        "kind": { "enum": ["child", "component", "link", "interface", "owner", "asset"] },
+        "cardinality": { "enum": ["one", "many", "ordered"] },
+        "onRemoved": { "enum": ["clear", "cascade", "error"] }
+      }
+    },
+    "port": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*$" },
+        "params": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    }
+  }
+}

@@ -1,0 +1,223 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Hearth.Kernel;
+using Hearth.Kernel.Chronicles;
+using Hearth.Kernel.Ids;
+using Hearth.Kernel.Model;
+using Hearth.Kernel.Persistence;
+using Hearth.Kernel.Presentation;
+using Hearth.Kernel.Reactive;
+using Hearth.Kernel.Schemas;
+using Hearth.Presentation;
+
+namespace Hearth.Host;
+
+/// <summary>
+/// The Hearth command line. Everything here runs headless: no window, no renderer, no engine.
+/// </summary>
+public static class Program
+{
+    public const string Version = "0.1.0";
+
+    public static int Main(string[] args)
+    {
+        if (args.Length == 0 || args[0] is "help" or "--help" or "-h")
+        {
+            Usage();
+            return args.Length == 0 ? 2 : 0;
+        }
+
+        try
+        {
+            return args[0] switch
+            {
+                "version" => Print($"hearth {Version} (.NET {Environment.Version}, record format {WorldJson.FormatVersion}, presentation contract v{RenderPacket.CurrentVersion})"),
+                "hash" => HashCommand(args),
+                "schema" => SchemaCommand(args),
+                "host" => HostCommand(args),
+                _ => Fail($"Unknown command \"{args[0]}\"."),
+            };
+        }
+        catch (HearthException exception)
+        {
+            return Fail(exception.Error.ToString());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return Fail(exception.Message);
+        }
+    }
+
+    private static void Usage()
+    {
+        Console.WriteLine(
+            """
+            hearth: the headless host
+
+            hearth version
+            hearth hash <file>                      Content hash of a record or world body
+            hearth schema fingerprint <file>        Fingerprint of a schema document
+            hearth host run <record> [--ticks N] [--realtime] [--listen host:port] [--chronicle]
+
+            """);
+    }
+
+    private static int HashCommand(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            return Fail("usage: hearth hash <file>");
+        }
+
+        var text = File.ReadAllText(args[1]);
+        var record = Record.Parse(text);
+        var hash = record.IsOk ? record.Value.ContentHash : WorldJson.Hash(WorldJson.Parse(text).Value);
+        Console.WriteLine(hash.ToString());
+        return 0;
+    }
+
+    private static int SchemaCommand(string[] args)
+    {
+        if (args.Length < 3 || args[1] != "fingerprint")
+        {
+            return Fail("usage: hearth schema fingerprint <file>");
+        }
+
+        using var document = JsonDocument.Parse(File.ReadAllText(args[2]));
+        var schema = SchemaJson.Read(document.RootElement);
+        if (schema.IsError)
+        {
+            return Fail(schema.Error!.ToString());
+        }
+
+        Console.WriteLine(schema.Value.Fingerprint.ToString());
+        return 0;
+    }
+
+    private static int HostCommand(string[] args)
+    {
+        if (args.Length < 3 || args[1] != "run")
+        {
+            return Fail("usage: hearth host run <record> [--ticks N] [--realtime] [--listen host:port] [--chronicle]");
+        }
+
+        var parsed = HostOptions.Parse(args[3..]);
+        if (parsed.IsError)
+        {
+            return Fail(parsed.Error!.ToString());
+        }
+
+        var options = parsed.Value;
+
+        var loaded = LoadWorld(args[2]);
+        if (loaded.IsError)
+        {
+            return Fail(loaded.Error!.ToString());
+        }
+
+        var world = loaded.Value;
+        var graph = new ReactiveGraph();
+        graph.Bind(world);
+        var loop = new TickLoop(world, graph);
+        var watch = Stopwatch.StartNew();
+        if (options.Realtime)
+        {
+            var until = options.Ticks is { } ticks ? (ulong)ticks : ulong.MaxValue;
+            loop.RunRealtime(() => loop.World.Tick >= until);
+        }
+        else
+        {
+            foreach (var _ in loop.Run((int)(options.Ticks ?? 600))) { }
+        }
+
+        watch.Stop();
+        var packet = PacketBuilder.Build(world, 1, fullReload: true);
+        Console.WriteLine($"ticks          {world.Tick}");
+        Console.WriteLine($"seconds        {watch.Elapsed.TotalMilliseconds:F1} ms");
+        Console.WriteLine($"entities       {world.EntityCount}");
+        Console.WriteLine($"components     {world.ComponentCount}");
+        Console.WriteLine($"chronicle      {world.Chronicle.LastSequence} events");
+        Console.WriteLine($"packet         {packet}");
+        Console.WriteLine($"hash           {WorldJson.Hash(world)}");
+        if (options.Chronicle)
+        {
+            foreach (var e in world.Chronicle.Since(0))
+            {
+                Console.WriteLine($"  {e}");
+            }
+        }
+
+        if (options.Listen is { } endpoint)
+        {
+            Console.WriteLine($"listen         {endpoint} (Threshold v0: not yet)");
+            return Fail("Threshold server is not built yet.", 0);
+        }
+
+        return 0;
+    }
+
+    private static Result<World> LoadWorld(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            path = Path.Combine(path, "world.body.json");
+        }
+
+        var text = File.ReadAllText(path);
+        var record = Record.Parse(text);
+        if (record.IsOk)
+        {
+            return record.Value.LoadWorld();
+        }
+
+        // Not a record: a bare world body is accepted too, as the corpus fixtures are.
+        return WorldJson.Parse(text);
+    }
+
+    private static int Print(string line)
+    {
+        Console.WriteLine(line);
+        return 0;
+    }
+
+    private static int Fail(string message, int code = 1)
+    {
+        Console.Error.WriteLine($"hearth: {message}");
+        return code;
+    }
+}
+
+/// <summary>What `hearth host run` was asked to do.</summary>
+public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool Chronicle)
+{
+    public static Result<HostOptions> Parse(string[] args)
+    {
+        int? ticks = null;
+        var realtime = false;
+        string? listen = null;
+        var chronicle = false;
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--ticks" when i + 1 < args.Length && int.TryParse(args[++i], out var n) && n >= 0:
+                    ticks = n;
+                    break;
+                case "--realtime":
+                    realtime = true;
+                    break;
+                case "--listen" when i + 1 < args.Length:
+                    listen = args[++i];
+                    break;
+                case "--chronicle":
+                    chronicle = true;
+                    break;
+                default:
+                    return Result<HostOptions>.Fail(new Hearth.Kernel.Errors.HearthError(Hearth.Kernel.Errors.ErrorCode.ValidationFailed, $"Unknown or incomplete option \"{args[i]}\".", "args"));
+            }
+        }
+
+        return new HostOptions(ticks, realtime, listen, chronicle);
+    }
+}

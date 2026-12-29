@@ -1,0 +1,5 @@
+{
+  "description": "Every ref field declares its kind, cardinality and lifecycle, so nothing dangles by omission.",
+  "register": [ { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "target", "type": "ref(entity)" } ] } ],
+  "expect": { "code": "SchemaViolation", "path": "fields[1]", "contains": "declares a relation" }
+}

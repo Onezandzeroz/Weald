@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Hearth.Host</RootNamespace>
+    <!-- The command is `hearth`. -->
+    <AssemblyName>hearth</AssemblyName>
+    <RollForward>LatestMinor</RollForward>
+    <Description>The Hearth headless host and command line.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\kernel\Hearth.Kernel\Hearth.Kernel.csproj" />
+    <ProjectReference Include="..\..\presentation\Hearth.Presentation\Hearth.Presentation.csproj" />
+  </ItemGroup>
+
+</Project>

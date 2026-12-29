@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title$</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/vendor/mermaid/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: 'base',
+    securityLevel: 'strict',
+    fontFamily: 'Segoe UI, Noto Sans, sans-serif',
+    useMaxWidth: true,
+    themeVariables: {
+      primaryColor: '#fff7ed',
+      primaryTextColor: '#1f2328',
+      primaryBorderColor: '#c2410c',
+      lineColor: '#9a3412',
+      secondaryColor: '#f6f8fa',
+      tertiaryColor: '#ffffff',
+      noteBkgColor: '#fffbeb',
+      noteTextColor: '#1f2328',
+      noteBorderColor: '#d97706',
+      actorBkg: '#ffedd5',
+      actorBorder: '#c2410c',
+      actorTextColor: '#1f2328',
+      actorLineColor: '#9a3412',
+      signalColor: '#1f2328',
+      signalTextColor: '#1f2328',
+      labelBoxBkgColor: '#fff7ed',
+      labelBoxBorderColor: '#c2410c',
+      labelTextColor: '#1f2328',
+      activationBkgColor: '#fed7aa',
+      activationBorderColor: '#c2410c',
+      sequenceNumberColor: '#ffffff',
+      taskBkgColor: '#fed7aa',
+      taskBorderColor: '#c2410c',
+      taskTextColor: '#1f2328',
+      taskTextOutsideColor: '#1f2328',
+      sectionBkgColor: '#fff7ed',
+      sectionBkgColor2: '#ffedd5',
+      altSectionBkgColor: '#ffffff',
+      todayLineColor: '#7c2d12',
+      fontSize: '13px'
+    },
+    flowchart: { htmlLabels: false, useMaxWidth: true, curve: 'basis', padding: 10 },
+    sequence: { useMaxWidth: true, mirrorActors: false, actorMargin: 40, messageMargin: 32 },
+    gantt: { useWidth: 700, fontSize: 12, barHeight: 22, barGap: 8, topPadding: 30, leftPadding: 150, sectionFontSize: 12, numberSectionStyles: 1 }
+  });
+</script>
+</head>
+<body>
+$if(title)$
+<section class="cover">
+  <div class="cover-brand">Hearth</div>
+  <h1 class="cover-title">$title$</h1>
+$if(subtitle)$
+  <p class="cover-subtitle">$subtitle$</p>
+$endif$
+  <div class="cover-meta">
+    <div><span>Version</span><strong>$version$</strong></div>
+    <div><span>Date</span><strong>$date$</strong></div>
+    <div><span>Status</span><strong>$status$</strong></div>
+  </div>
+$if(covernote)$
+  <p class="cover-note">$covernote$</p>
+$endif$
+</section>
+$endif$
+$if(toc)$
+<section class="toc">
+  <h1 class="toc-title">Contents</h1>
+  $toc$
+</section>
+$endif$
+$body$
+</body>
+</html>

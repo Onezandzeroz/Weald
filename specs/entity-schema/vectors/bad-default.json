@@ -1,0 +1,5 @@
+{
+  "description": "A default must satisfy its own field type. The error names the exact element.",
+  "register": [ { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "points", "type": "list(vector)", "default": [[0, 0, 0], ["oops"]] } ] } ],
+  "expect": { "code": "ValidationFailed", "path": "fields[1]/default[1]", "contains": "vector" }
+}

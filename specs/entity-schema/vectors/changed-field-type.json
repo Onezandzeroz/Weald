@@ -1,0 +1,8 @@
+{
+  "description": "Within a major version a field keeps its name and type forever. Add a new field instead.",
+  "register": [
+    { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "angle", "type": "float" } ] },
+    { "name": "test.bad", "major": 1, "minor": 1, "fields": [ { "id": 1, "name": "angle", "type": "duration" } ] }
+  ],
+  "expect": { "code": "SchemaViolation", "path": "fields[1]", "contains": "changed from" }
+}

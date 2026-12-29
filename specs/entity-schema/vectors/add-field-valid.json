@@ -1,0 +1,8 @@
+{
+  "description": "A newer minor may add a field with a fresh id. Field ids are add-only within a major version.",
+  "register": [
+    { "name": "test.mug", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "capacity", "type": "float", "unit": "millilitre", "default": 350 } ] },
+    { "name": "test.mug", "major": 1, "minor": 1, "fields": [ { "id": 1, "name": "capacity", "type": "float", "unit": "millilitre", "default": 350 }, { "id": 2, "name": "tint", "type": "color", "default": [0.95, 0.93, 0.89, 1] } ] }
+  ],
+  "expect": "ok"
+}

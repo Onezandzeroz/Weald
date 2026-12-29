@@ -1,0 +1,5 @@
+{
+  "description": "A field cannot be present and reserved at once.",
+  "register": [ { "name": "test.bad", "major": 1, "minor": 0, "reserved": [1], "fields": [ { "id": 1, "name": "a", "type": "int" } ] } ],
+  "expect": { "code": "SchemaViolation", "path": "fields[1]", "contains": "reserved" }
+}

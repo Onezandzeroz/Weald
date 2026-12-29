@@ -1,0 +1,5 @@
+{
+  "description": "A frame with no input at all, which is the common case.",
+  "batch": { "frame": 42, "events": [] },
+  "hex": "2a0000000000000000000000"
+}

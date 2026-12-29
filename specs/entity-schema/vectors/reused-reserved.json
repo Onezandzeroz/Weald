@@ -1,0 +1,8 @@
+{
+  "description": "A reserved id is never reused within the major version.",
+  "register": [
+    { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "a", "type": "int" }, { "id": 2, "name": "b", "type": "int" } ] },
+    { "name": "test.bad", "major": 1, "minor": 1, "reserved": [2], "fields": [ { "id": 1, "name": "a", "type": "int" }, { "id": 2, "name": "c", "type": "string" } ] }
+  ],
+  "expect": { "code": "SchemaViolation", "path": "fields[2]", "contains": "reserved" }
+}

@@ -1,0 +1,5 @@
+{
+  "description": "A declared field cannot have type raw. Raw is only for data kept without a schema.",
+  "register": [ { "name": "test.bad", "major": 1, "minor": 0, "fields": [ { "id": 1, "name": "a", "type": "raw" } ] } ],
+  "expect": { "code": "SchemaViolation", "path": "fields[1]", "contains": "raw" }
+}
