@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Text;
+using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Hearth.Kernel;
 using Hearth.Kernel.Chronicles;
@@ -8,6 +10,7 @@ using Hearth.Kernel.Model;
 using Hearth.Kernel.Persistence;
 using Hearth.Kernel.Presentation;
 using Hearth.Kernel.Reactive;
+using Hearth.Host.Threshold;
 using Hearth.Kernel.Schemas;
 using Hearth.Presentation;
 
@@ -58,7 +61,7 @@ public static class Program
             hearth version
             hearth hash <file>                      Content hash of a record or world body
             hearth schema fingerprint <file>        Fingerprint of a schema document
-            hearth host run <record> [--ticks N] [--realtime] [--listen host:port] [--chronicle]
+            hearth host run <record> [--ticks N] [--realtime] [--listen host:port] [--agent NAME] [--chronicle]
 
             """);
     }
@@ -99,7 +102,7 @@ public static class Program
     {
         if (args.Length < 3 || args[1] != "run")
         {
-            return Fail("usage: hearth host run <record> [--ticks N] [--realtime] [--listen host:port] [--chronicle]");
+            return Fail("usage: hearth host run <record> [--ticks N] [--realtime] [--listen host:port] [--agent NAME] [--chronicle]");
         }
 
         var parsed = HostOptions.Parse(args[3..]);
@@ -120,15 +123,30 @@ public static class Program
         var graph = new ReactiveGraph();
         graph.Bind(world);
         var loop = new TickLoop(world, graph);
+
+        foreach (var name in options.Agents)
+        {
+            var joined = world.Join(Resident.Agent(name, TrustTier.Provisional));
+            if (joined.IsError)
+            {
+                return Fail(joined.Error!.ToString());
+            }
+        }
+
+        if (options.Listen is { } endpoint)
+        {
+            return Listen(world, loop, endpoint, options.Ticks);
+        }
+
         var watch = Stopwatch.StartNew();
+        var ticks = (int)(options.Ticks ?? 600);
         if (options.Realtime)
         {
-            var until = options.Ticks is { } ticks ? (ulong)ticks : ulong.MaxValue;
-            loop.RunRealtime(() => loop.World.Tick >= until);
+            loop.RunRealtime(() => loop.World.Tick >= (ulong)ticks);
         }
         else
         {
-            foreach (var _ in loop.Run((int)(options.Ticks ?? 600))) { }
+            foreach (var _ in loop.Run(ticks)) { }
         }
 
         watch.Stop();
@@ -148,12 +166,52 @@ public static class Program
             }
         }
 
-        if (options.Listen is { } endpoint)
+        return 0;
+    }
+
+    /// <summary>Runs the world in real time with Threshold listening, until the tick target or Ctrl+C.</summary>
+    private static int Listen(World world, TickLoop loop, string endpoint, int? ticks)
+    {
+        var split = endpoint.LastIndexOf(':');
+        if (split < 0 || !IPAddress.TryParse(endpoint[..split], out var address) || !int.TryParse(endpoint[(split + 1)..], out var port))
         {
-            Console.WriteLine($"listen         {endpoint} (Threshold v0: not yet)");
-            return Fail("Threshold server is not built yet.", 0);
+            return Fail("--listen wants host:port, for example 127.0.0.1:42400.");
         }
 
+        // One token per agent resident, minted here and printed once for the operator to hand over.
+        var tickets = new List<AgentTicket>();
+        foreach (var agent in world.Residents.Where(static r => r.IsAgent))
+        {
+            tickets.Add(new AgentTicket { Resident = agent, Token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)) });
+        }
+
+        using var server = new ThresholdServer(world, () => tickets, address, port);
+        var actual = server.EndPoint;
+        Console.WriteLine($"threshold      {actual}");
+        Console.WriteLine($"protocol       {ThresholdSession.Protocol}");
+        foreach (var ticket in tickets)
+        {
+            Console.WriteLine($"token          {ticket.Resident.DisplayName} {ticket.Token}");
+        }
+
+        using var stop = new ManualResetEventSlim(false);
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            stop.Set();
+        };
+
+        var target = (ulong)(ticks ?? 0);
+        new Thread(() => loop.RunRealtime(() => stop.IsSet || (target > 0 && loop.World.Tick >= target))) { IsBackground = true, Name = "tick" }.Start();
+        new Thread(server.Run) { IsBackground = true, Name = "threshold-accept" }.Start();
+        while (!stop.IsSet && !(target > 0 && loop.World.Tick >= target))
+        {
+            Thread.Sleep(20);
+        }
+
+        Console.WriteLine($"ticks          {world.Tick}");
+        Console.WriteLine($"chronicle      {world.Chronicle.LastSequence} events");
+        Console.WriteLine($"hash           {WorldJson.Hash(world)}");
         return 0;
     }
 
@@ -189,7 +247,7 @@ public static class Program
 }
 
 /// <summary>What `hearth host run` was asked to do.</summary>
-public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool Chronicle)
+public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool Chronicle, IReadOnlyList<string> Agents)
 {
     public static Result<HostOptions> Parse(string[] args)
     {
@@ -197,6 +255,7 @@ public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool
         var realtime = false;
         string? listen = null;
         var chronicle = false;
+        var agents = new List<string>();
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -213,11 +272,14 @@ public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool
                 case "--chronicle":
                     chronicle = true;
                     break;
+                case "--agent" when i + 1 < args.Length:
+                    agents.Add(args[++i]);
+                    break;
                 default:
                     return Result<HostOptions>.Fail(new Hearth.Kernel.Errors.HearthError(Hearth.Kernel.Errors.ErrorCode.ValidationFailed, $"Unknown or incomplete option \"{args[i]}\".", "args"));
             }
         }
 
-        return new HostOptions(ticks, realtime, listen, chronicle);
+        return new HostOptions(ticks, realtime, listen, chronicle, agents);
     }
 }

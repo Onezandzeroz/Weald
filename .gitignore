@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # Session plan files from the coding agent, not project source.
 .zcode/
+
+__pycache__/
+*.pyc
