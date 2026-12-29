@@ -489,3 +489,6 @@ __pycache__/
 
 # Intermediates from docs/tools/build_pdfs.py; regenerate with the script.
 docs/pdf/.build/
+
+# Godot cache for the renderer spike.
+.godot/

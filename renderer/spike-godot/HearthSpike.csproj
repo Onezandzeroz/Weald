@@ -1,0 +1,15 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>HearthSpike</RootNamespace>
+    <AssemblyName>HearthSpike</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The real contract, not a copy: the spike proves the boundary the kernel already froze. -->
+    <ProjectReference Include="..\..\presentation\Hearth.Presentation\Hearth.Presentation.csproj" />
+  </ItemGroup>
+
+</Project>

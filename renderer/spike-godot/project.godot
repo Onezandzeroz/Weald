@@ -1,0 +1,11 @@
+config_version=5
+
+[application]
+
+config/name="Hearth Renderer Spike"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.8", "C#", "Forward Plus")
+
+[dotnet]
+
+project/assembly_name="HearthSpike"

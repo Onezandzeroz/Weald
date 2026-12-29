@@ -1,0 +1,8 @@
+<Project>
+
+  <!--
+    Isolates the Godot spike from the repository's shared properties. Godot's own SDK sets the
+    target framework, and its templates expect no implicit usings or warnings-as-errors.
+  -->
+
+</Project>
