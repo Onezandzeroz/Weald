@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+/// <summary>
+/// One line per frame to a CSV, then percentiles over the steady state. The first frames are left
+/// out of the statistics as warm-up: shaders compile, buffers upload, the first packet is a full
+/// reload. Every time is milliseconds.
+/// </summary>
+public sealed class FrameLog : IDisposable
+{
+    /// <summary>The headset's refresh period. A frame must be produced within it to hold the rate.</summary>
+    public const double RefreshInterval = 1000.0 / 90;
+
+    /// <summary>A frame slower than this has missed its slot and the compositor reprojects the last one.</summary>
+    public const double LateAfter = RefreshInterval * 1.5;
+
+    /// <param name="Interval">Wall-clock time since the previous frame began. The frame's cost.</param>
+    /// <param name="Build">The kernel's work: drawing the world and posing the avatars.</param>
+    /// <param name="Encode">Writing the packet to bytes with the contract codec.</param>
+    /// <param name="Decode">Reading it back on the renderer's side.</param>
+    /// <param name="Apply">Turning the packet into Godot nodes: bone poses, transforms, lights.</param>
+    /// <param name="Fps">What the engine reports for frames per second, averaged over about a second: a cross-check on the interval.</param>
+    /// <param name="Gpu">What the engine reports for the GPU's render of the frame before this one.</param>
+    public readonly record struct Sample(double Interval, double Build, double Encode, double Decode, double Apply, double Fps, double Gpu, int DrawCalls, long Primitives);
+
+    private static readonly string[] Columns =
+    [
+        "frame", "interval_ms", "build_ms", "encode_ms", "decode_ms", "apply_ms", "fps", "gpu_ms", "draw_calls", "primitives",
+    ];
+
+    private readonly StreamWriter? _writer;
+
+    private readonly int _warmup;
+
+    private readonly List<Sample> _samples = [];
+
+    private int _frames;
+
+    public FrameLog(string? path, int warmup)
+    {
+        _warmup = warmup;
+        if (path is not null)
+        {
+            _writer = new StreamWriter(path, append: false) { NewLine = "\n" };
+            _writer.WriteLine(string.Join(", ", Columns));
+        }
+    }
+
+    public int Frames => _frames;
+
+    public void Add(Sample sample)
+    {
+        _frames++;
+        if (_writer is not null)
+        {
+            _writer.WriteLine(string.Join(", ", _frames, Millis(sample.Interval), Millis(sample.Build), Millis(sample.Encode), Millis(sample.Decode), Millis(sample.Apply), sample.Fps.ToString("0", CultureInfo.InvariantCulture), Millis(sample.Gpu), sample.DrawCalls, sample.Primitives));
+        }
+
+        if (_frames > _warmup)
+        {
+            _samples.Add(sample);
+        }
+    }
+
+    /// <summary>The steady state as one JSON object, with percentiles by the nearest-rank method.</summary>
+    public string Summary()
+    {
+        var summary = new Dictionary<string, object>
+        {
+            ["frames"] = _frames,
+            ["warmup_frames"] = Math.Min(_warmup, _frames),
+            ["measured_frames"] = _samples.Count,
+            ["refresh_hz"] = 90,
+            ["late_frame_after_ms"] = LateAfter,
+        };
+        if (_samples.Count > 0)
+        {
+            summary["late_frames"] = _samples.Count(s => s.Interval > LateAfter);
+            summary["interval_ms"] = Spread(_samples, s => s.Interval);
+            summary["fps"] = Spread(_samples, s => s.Fps);
+            summary["gpu_ms"] = Spread(_samples, s => s.Gpu);
+            summary["build_ms"] = Spread(_samples, s => s.Build);
+            summary["encode_ms"] = Spread(_samples, s => s.Encode);
+            summary["decode_ms"] = Spread(_samples, s => s.Decode);
+            summary["apply_ms"] = Spread(_samples, s => s.Apply);
+            summary["draw_calls"] = _samples.Max(s => s.DrawCalls);
+            summary["primitives"] = _samples.Max(s => s.Primitives);
+        }
+
+        return JsonSerializer.Serialize(summary);
+    }
+
+    private static Dictionary<string, double> Spread(List<Sample> samples, Func<Sample, double> pick)
+    {
+        var values = new double[samples.Count];
+        for (var i = 0; i < values.Length; i++)
+        {
+            values[i] = pick(samples[i]);
+        }
+
+        Array.Sort(values);
+        return new Dictionary<string, double>
+        {
+            ["p50"] = Percentile(values, 50),
+            ["p95"] = Percentile(values, 95),
+            ["p99"] = Percentile(values, 99),
+            ["max"] = values[^1],
+        };
+    }
+
+    private static double Percentile(double[] sorted, double p) => sorted[(int)Math.Ceiling(p / 100 * sorted.Length) - 1];
+
+    private static string Millis(double value) => value.ToString("0.000", CultureInfo.InvariantCulture);
+
+    public void Dispose()
+    {
+        _writer?.Dispose();
+    }
+}

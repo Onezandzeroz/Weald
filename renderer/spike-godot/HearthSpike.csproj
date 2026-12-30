@@ -3,13 +3,15 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
     <RootNamespace>HearthSpike</RootNamespace>
     <AssemblyName>HearthSpike</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The real contract, not a copy: the spike proves the boundary the kernel already froze. -->
+    <!-- The real contract and the real kernel, not copies: the spike measures the boundary the kernel already froze. -->
     <ProjectReference Include="..\..\presentation\Hearth.Presentation\Hearth.Presentation.csproj" />
+    <ProjectReference Include="..\..\kernel\Hearth.Kernel\Hearth.Kernel.csproj" />
   </ItemGroup>
 
 </Project>

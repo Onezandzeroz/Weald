@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Godot;
+
+/// <summary>
+/// What the spike was asked to do, from the arguments after "++" on Godot's command line. Every
+/// number that changes the load is here, so a results file can name the run exactly.
+/// </summary>
+public sealed record SpikeOptions(
+    int Frames,
+    string? FramesOut,
+    int Avatars,
+    int Env,
+    int Segments,
+    Viewport.Msaa Msaa,
+    Vector2I Resolution,
+    int Warmup,
+    bool Xr,
+    bool Pin,
+    string? Shot)
+{
+    /// <summary>Both eyes of the headset at its panel's resolution, which a desktop run renders at so its load is comparable.</summary>
+    public static readonly Vector2I HeadsetResolution = new(1440 * 2, 1600);
+
+    /// <summary>The samples per pixel the MSAA setting names, for the setup line of a run.</summary>
+    public int MsaaSamples => Msaa switch
+    {
+        Viewport.Msaa.Msaa2X => 2,
+        Viewport.Msaa.Msaa4X => 4,
+        Viewport.Msaa.Msaa8X => 8,
+        _ => 0,
+    };
+
+    public const string Usage = """
+        --frames=N         frames to run before quitting; 0 runs until closed (default 0)
+        --frames-out=PATH  write one CSV line per frame to PATH
+        --avatars=N        avatars in the crowd (default 50)
+        --env=N            extra instanced boxes behind the crowd (default 0)
+        --segments=N       segments around each bone of the avatar mesh (default 28)
+        --msaa=N           0, 2, 4 or 8 (default 4)
+        --resolution=WxH   desktop render resolution (default 2880x1600, both eyes of the headset)
+        --warmup=N         frames left out of the summary (default 60)
+        --xr               render through OpenXR
+        --pin              with --xr, keep the fixed standing view instead of following the headset
+        --shot=PATH        save the last frame as a PNG (desktop runs only)
+        """;
+
+    public static SpikeOptions Parse(string[] args)
+    {
+        var frames = 0;
+        string? framesOut = null;
+        var avatars = 50;
+        var env = 0;
+        var segments = AvatarFactory.DefaultSegments;
+        var msaa = Viewport.Msaa.Msaa4X;
+        var resolution = HeadsetResolution;
+        var warmup = 60;
+        var xr = false;
+        var pin = false;
+        string? shot = null;
+
+        foreach (var arg in args)
+        {
+            if (arg == "--help")
+            {
+                Console.WriteLine(Usage);
+                System.Environment.Exit(0);
+            }
+
+            var split = arg.IndexOf('=');
+            var key = split < 0 ? arg : arg[..split];
+            var value = split < 0 ? "" : arg[(split + 1)..];
+
+            switch (key)
+            {
+                case "--frames": frames = Number(key, value); break;
+                case "--frames-out": framesOut = value; break;
+                case "--avatars": avatars = Number(key, value); break;
+                case "--env": env = Number(key, value); break;
+                case "--segments": segments = Number(key, value); break;
+                case "--msaa":
+                    msaa = Number(key, value) switch { 0 => Viewport.Msaa.Disabled, 2 => Viewport.Msaa.Msaa2X, 4 => Viewport.Msaa.Msaa4X, 8 => Viewport.Msaa.Msaa8X, _ => throw Bad(key, value, "0, 2, 4 or 8") };
+                    break;
+                case "--resolution":
+                    var size = value.Split('x');
+                    if (size.Length != 2)
+                    {
+                        throw Bad(key, value, "a width and height like 2880x1600");
+                    }
+
+                    resolution = new Vector2I(int.Parse(size[0], CultureInfo.InvariantCulture), int.Parse(size[1], CultureInfo.InvariantCulture));
+                    break;
+                case "--warmup": warmup = Number(key, value); break;
+                case "--xr": xr = true; break;
+                case "--pin": pin = true; break;
+                case "--shot": shot = value; break;
+                default: throw new FormatException($"Unknown argument {key}. Options:\n{Usage}");
+            }
+        }
+
+        if (pin && !xr)
+        {
+            throw new FormatException("--pin keeps the view fixed in VR; it needs --xr.");
+        }
+
+        return new SpikeOptions(frames, framesOut, avatars, env, segments, msaa, resolution, warmup, xr, pin, shot);
+    }
+
+    private static int Number(string key, string value)
+    {
+        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+        {
+            throw Bad(key, value, "a whole number");
+        }
+
+        return number;
+    }
+
+    private static FormatException Bad(string key, string value, string expected) => new($"{key} got '{value}' and needs {expected}. Options:\n{Usage}");
+}
