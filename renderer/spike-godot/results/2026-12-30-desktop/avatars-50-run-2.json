@@ -1,0 +1,58 @@
+{
+  "frames": 6145,
+  "frames_before_measurement": 3055,
+  "measured_frames": 3090,
+  "refresh_hz": 90,
+  "late_frame_after_ms": 16.666666666666664,
+  "animated_seconds": 30.029773712158203,
+  "wall_seconds": 30.0023313,
+  "late_frames": 0,
+  "interval_ms": {
+    "p50": 4.6865,
+    "p95": 5.6348,
+    "p99": 8.3059,
+    "max": 11.6469
+  },
+  "gpu_ms": {
+    "p50": 3.9070000648498535,
+    "p95": 4.2789998054504395,
+    "p99": 4.297999858856201,
+    "max": 6.065999984741211
+  },
+  "build_ms": {
+    "p50": 0.6631,
+    "p95": 1.0038,
+    "p99": 1.3672,
+    "max": 2.0595
+  },
+  "encode_ms": {
+    "p50": 0.5314,
+    "p95": 0.664,
+    "p99": 0.9469,
+    "max": 1.4161
+  },
+  "decode_ms": {
+    "p50": 0.6966,
+    "p95": 1.2727,
+    "p99": 1.6251,
+    "max": 3.4702
+  },
+  "apply_ms": {
+    "p50": 0.5665,
+    "p95": 0.7307,
+    "p99": 0.918,
+    "max": 1.3921
+  },
+  "draw_calls": 265,
+  "primitives": 6151670,
+  "node_pose_changes": 6145,
+  "skeleton_version_first_frame": 56,
+  "skeleton_version_last_frame": 56,
+  "pose_probe": "left upper leg of avatar 0, bone 28",
+  "cpu_clock": {
+    "warmup_min_mhz": 2994,
+    "min_mhz": 2487,
+    "p50_mhz": 3072,
+    "max_mhz": 4677
+  }
+}

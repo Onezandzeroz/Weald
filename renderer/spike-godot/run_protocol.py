@@ -13,8 +13,10 @@ through the run and kept with the evidence, so a run says which clock it measure
 
 import argparse
 import csv
+import gzip
 import json
 import os
+import shutil
 import statistics
 import subprocess
 import winreg
@@ -50,12 +52,13 @@ def clock_mhz(samples: Path) -> dict:
         if values:
             fastest.append(max(values))
     mhz = [v * nominal_mhz() / 100 for v in fastest]
-    measured = mhz[WARMUP_SECONDS + 1:]
+    warmup, measured = mhz[1:WARMUP_SECONDS + 1], mhz[WARMUP_SECONDS + 1:]
+    whole = lambda values, pick: round(pick(values)) if values else 0
     return {
-        "warmup_min_mhz": round(min(mhz[1:WARMUP_SECONDS + 1], default=0)),
-        "min_mhz": round(min(measured, default=0)),
-        "p50_mhz": round(statistics.median(measured), default=0),
-        "max_mhz": round(max(measured, default=0)),
+        "warmup_min_mhz": whole(warmup, min),
+        "min_mhz": whole(measured, min),
+        "p50_mhz": whole(measured, statistics.median),
+        "max_mhz": whole(measured, max),
     }
 
 
@@ -97,6 +100,11 @@ def run(godot: Path, avatars: int, out: Path) -> dict:
     halve(late)
     if avatars > 0 and early.read_bytes() == late.read_bytes():
         raise SystemExit(f"Run {out.name} shows no motion: the shots at frame {EARLY_SHOT_FRAME} and at the end are identical. Not recording it.")
+
+    # Thirty seconds of frames is most of a megabyte of text; it compresses five times over.
+    with open(csv_path, "rb") as src, gzip.open(csv_path.with_suffix(".csv.gz"), "wb", compresslevel=9) as dst:
+        shutil.copyfileobj(src, dst)
+    csv_path.unlink()
     return {"setup": setup, "summary": measured}
 
 

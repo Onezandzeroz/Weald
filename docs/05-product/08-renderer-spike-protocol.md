@@ -2,7 +2,7 @@
 title: "Renderer spike: measurement protocol"
 volume: product
 status: draft
-version: "1.0"
+version: "1.1"
 updated: 2026-12-30
 ---
 
@@ -10,6 +10,8 @@ updated: 2026-12-30
 
 The rule for gate G1 is fixed here, before any run is recorded, so a result cannot bend the rule.
 The risk register says "G1 rule fixed first" ([risks](04-risks-and-mitigations.md)); this is that.
+Version 1.1 adds two rules that the first recorded matrix forced: a run measures a machine's
+sustained state, and a run must show that its avatars moved.
 
 ## The question
 
@@ -24,6 +26,11 @@ avatar design leaves the per-avatar budget "to be fixed by the Phase 0 benchmark
 1. Does Godot, driven only by packets across the presentation contract, hold 90 Hz with 50 avatars?
 2. Does it hold 90 Hz with the charter's 20?
 3. What does one avatar cost, and where does the cost go?
+
+**The reference PC is not defined anywhere in these documents.** The charter measures "on the
+reference PC" without saying which. Every number here is from the one machine available, named
+under *The machine*. Fixing what the reference PC is remains an open decision, and these numbers
+are a statement about this laptop, not about the reference PC.
 
 ## The scene
 
@@ -48,25 +55,33 @@ a multiple of it once it has fallen behind.
 
 **Late frame.** A frame whose interval exceeds one and a half refresh periods, 16.7 ms at 90 Hz.
 The compositor shows the previous frame again in its place. Late frames are counted over the
-steady state.
+measured window.
 
 **GPU time.** What the engine's timer queries report for the GPU's render of each frame.
 
 **Phases.** Main-thread time for the kernel's build, the encode, the decode and the apply, each
 frame. Their sum is what the contract boundary costs.
 
-**Steady state.** The first 120 frames of a run are warm-up and are discarded: shaders compile
-and the first packet is a full reload. A run measures at least 480 frames after that.
+**CPU clock.** The fastest logical processor's clock, sampled once a second through the run, as a
+percentage of the nominal rate. It is kept with every run.
+
+**The sustained state.** The first matrix recorded under version 1.0 ran each configuration for
+two seconds. The same CPU work took 2.07 ms in one block of frames and 3.44 ms in another, with
+GPU time unchanged: the laptop's processor runs its first seconds at a burst clock that sustained
+load cannot hold, then steps down, in more than one regime. A run measured in the burst flatters
+the result by up to 1.66 times. So a run loads the machine for a warm-up before it measures, and
+the warm-up is in seconds, not frames.
 
 ## How
 
 A desktop run renders the scene at the headset's pixel count (2880 by 1600, both eyes of a Valve
 Index) into a window on the laptop panel, with vsync off, so that the frame interval is the cost.
-It is a proxy: mono, with one view's draw calls.
+It is a proxy: mono, with one view's draw calls. Each run is 30 seconds: the first 15 are warm-up
+and discarded, the last 15 are measured. `renderer/spike-godot/run_protocol.py` runs the matrix.
 
 ```
-Godot --path renderer/spike-godot --resolution 1920x1080 ++ --frames=600 --warmup=120 \
-      --avatars=50 --frames-out=<csv> --shot=<png>
+Godot --path renderer/spike-godot --resolution 1920x1080 ++ --seconds=30 --warmup-seconds=15 \
+      --avatars=50 --frames-out=<csv> --shot=<early.png>@60 --shot=<late.png>
 ```
 
 A headset run renders through OpenXR on SteamVR with the Index on the desk, not worn, its view
@@ -74,13 +89,22 @@ pinned at the standing pose so the crowd fills it whatever way the headset lies.
 compositor, the real pacing. SteamVR's render resolution is set to 100 percent and recorded.
 
 ```
-Godot --path renderer/spike-godot ++ --xr --pin --frames=1920 --warmup=120 \
-      --avatars=50 --frames-out=<csv>
+Godot --path renderer/spike-godot ++ --xr --pin --seconds=35 --warmup-seconds=15 --avatars=50
 ```
 
-Each configuration runs three times. The spike prints a setup line with the run's exact parameters,
-a summary of percentiles as JSON, the per-frame CSV and a shot. All four are kept under
-`renderer/spike-godot/results/`, named by date and configuration. The laptop is otherwise idle.
+Each configuration runs three times. A run's evidence is its setup line with the run's exact
+parameters, its summary of percentiles as JSON, its per-frame CSV, its CPU clock per second, and
+two shots. All are kept under `renderer/spike-godot/results/`, named by date and configuration.
+The laptop is otherwise idle.
+
+**The shots are taken outside the measured window.** Reading a frame back to the CPU stalls the
+loop for a fifth of a second. The first matrix put a shot at frame 150, inside the measurement,
+and every configuration showed one late frame of 166 to 260 milliseconds, the empty room included.
+The early shot is now taken in the warm-up and the late one after the last measured frame.
+
+**A run must show that its avatars moved.** Two shots from one run must differ, and the runner
+refuses the run if they match. The rule exists because it failed once: see *Runs before this
+version*.
 
 ## Pass and fail
 
@@ -92,8 +116,9 @@ a summary of percentiles as JSON, the per-frame CSV and a shot. All four are kep
 | **Unity comparison** | Run only if Godot misses G1: the same scene in Unity, within 30 percent | Not in this protocol's runs |
 
 The worst of three runs is reported, not the median, because a frame rate is a promise about the
-tail. A desktop pass is necessary and not sufficient: it shows the cost and cannot show the pacing.
-A headset pass needs the headset run.
+tail. The CPU clock beside each run says which state the machine was in. A desktop pass is
+necessary and not sufficient: it shows the cost and cannot show the pacing. A headset pass needs
+the headset run.
 
 ## What this cannot show
 
@@ -107,9 +132,19 @@ A headset pass needs the headset run.
 - Monado is not installed, so SteamVR is the only runtime measured.
 - With the headset on the desk, SteamVR may pause an application it sees as not worn. If a run's
   frame count shows that, the headset is worn for the measured runs, with the user's agreement.
+- A desktop run is mono. A headset run draws the scene twice, so its draw calls and vertex work
+  are double the proxy's, at the same pixel count.
 
-## Exploratory runs before this protocol
+## Runs before this version
 
-Two desktop runs were made on 2026-12-30 while the spike was being built, to find bugs and look at
-the picture. The second measured an interval p50 of 3.2 ms and p99 of 4.9 ms at 50 avatars. They
-are not recorded results and are superseded by the runs this protocol fixes.
+No number from before the two-shot rule stands.
+
+While the spike was built, on 2026-12-30, exploratory desktop runs reported an interval p50 of
+3.2 ms and p99 of 4.9 ms at 50 avatars, and the first recorded matrix reported a p99 of 6.24 ms.
+All of them measured static meshes. A mesh instance created in code points at no skeleton: its
+skeleton path is empty, not its parent, which is what imported scenes carry in their files. Every
+avatar was drawn in its rest pose beside an idle skeleton, and the pictures were believed to show
+animation because a rest pose with legs apart looks like a stride. The fault was found by taking
+two shots from one run and finding them byte-identical while the view's own motion showed up.
+The spike now sets the path, checks at startup that each body resolves to its skeleton, and
+carries the two-shot rule.
