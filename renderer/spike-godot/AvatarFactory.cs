@@ -14,7 +14,7 @@ public static class AvatarFactory
     /// <summary>The segments around a trunk or limb bone at default detail.</summary>
     public const int DefaultSegments = 28;
 
-    public sealed record Avatar(Mesh Mesh, Skin Skin, int Vertices, int Triangles);
+    public sealed record Avatar(Mesh Mesh, Skin Skin, int Vertices, int Triangles, Mesh.ArrayFormat Format);
 
     /// <summary>Where each bone sits relative to the skeleton when nothing is animated.</summary>
     public static Transform3D[] RestPose()
@@ -61,8 +61,15 @@ public static class AvatarFactory
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, geometry.Arrays());
 
-        // One bind per bone, in bone order, each the inverse of the bone's rest transform, so a
-        // skeleton left at its rest poses draws the mesh exactly where it was built.
+        // Godot skins a surface only if it carries bones and weights. If the engine dropped them,
+        // the avatar would stand in its rest pose forever and nothing later would say so.
+        var format = mesh.SurfaceGetFormat(0);
+        const Mesh.ArrayFormat skinned = Mesh.ArrayFormat.FormatBones | Mesh.ArrayFormat.FormatWeights;
+        if ((format & skinned) != skinned)
+        {
+            throw new InvalidOperationException($"The avatar mesh was built without bones and weights: surface format is {format}");
+        }
+
         // One bind per bone, in bone order, each the inverse of the bone's rest transform, so a
         // skeleton left at its rest poses draws the mesh exactly where it was built.
         var skin = new Skin();
@@ -71,7 +78,7 @@ public static class AvatarFactory
             skin.AddBind(b, rest[b].AffineInverse());
         }
 
-        return new Avatar(mesh, skin, geometry.VertexCount, geometry.TriangleCount);
+        return new Avatar(mesh, skin, geometry.VertexCount, geometry.TriangleCount, format);
     }
 
     /// <summary>Bones whose end is the end of a part of the body, so their tube closes with a dome.</summary>

@@ -97,6 +97,7 @@ Start with the [executive brief](00-executive/01-executive-brief.md). It tells t
 | [Phase 0 benchmarks](05-product/05-phase-0-benchmarks.md) | What the kernel costs on one machine: idle tick, signal evaluation, packet build, canonical hash, the front door. Evaluation counts verified by the kernel itself |
 | [Phase 0 log](05-product/06-phase-0-log.md) | Every Phase 0 row with its status, what verifies it, what blocks it and on what; the bugs the tests found; decisions taken |
 | [Chisel spike results](05-product/07-chisel-spike-results.md) | The modelling engine driven from a worker process, SHA-256 verified first, timed on this machine |
+| [Renderer spike: measurement protocol](05-product/08-renderer-spike-protocol.md) | The scene, the definitions, the procedure and the pass rule for gate G1, fixed before any run was recorded |
 
 ### 06 Decision records
 

@@ -6,9 +6,9 @@ using System.Linq;
 using System.Text.Json;
 
 /// <summary>
-/// One line per frame to a CSV, then percentiles over the steady state. The first frames are left
-/// out of the statistics as warm-up: shaders compile, buffers upload, the first packet is a full
-/// reload. Every time is milliseconds.
+/// One line per frame to a CSV, then percentiles over the frames the caller marked as measured.
+/// The rest are warm-up: shaders compile, buffers upload, the first packet is a full reload, and a
+/// machine's burst gives way to its steady state. Every time is milliseconds.
 /// </summary>
 public sealed class FrameLog : IDisposable
 {
@@ -23,26 +23,22 @@ public sealed class FrameLog : IDisposable
     /// <param name="Encode">Writing the packet to bytes with the contract codec.</param>
     /// <param name="Decode">Reading it back on the renderer's side.</param>
     /// <param name="Apply">Turning the packet into Godot nodes: bone poses, transforms, lights.</param>
-    /// <param name="Fps">What the engine reports for frames per second, averaged over about a second: a cross-check on the interval.</param>
     /// <param name="Gpu">What the engine reports for the GPU's render of the frame before this one.</param>
-    public readonly record struct Sample(double Interval, double Build, double Encode, double Decode, double Apply, double Fps, double Gpu, int DrawCalls, long Primitives);
+    public readonly record struct Sample(double Interval, double Build, double Encode, double Decode, double Apply, double Gpu, int DrawCalls, long Primitives);
 
     private static readonly string[] Columns =
     [
-        "frame", "interval_ms", "build_ms", "encode_ms", "decode_ms", "apply_ms", "fps", "gpu_ms", "draw_calls", "primitives",
+        "frame", "interval_ms", "build_ms", "encode_ms", "decode_ms", "apply_ms", "gpu_ms", "draw_calls", "primitives",
     ];
 
     private readonly StreamWriter? _writer;
-
-    private readonly int _warmup;
 
     private readonly List<Sample> _samples = [];
 
     private int _frames;
 
-    public FrameLog(string? path, int warmup)
+    public FrameLog(string? path)
     {
-        _warmup = warmup;
         if (path is not null)
         {
             _writer = new StreamWriter(path, append: false) { NewLine = "\n" };
@@ -52,36 +48,45 @@ public sealed class FrameLog : IDisposable
 
     public int Frames => _frames;
 
-    public void Add(Sample sample)
+    /// <summary>Anything the run should state about itself that is not a timing: integrity checks, mostly.</summary>
+    public Dictionary<string, object> Notes { get; } = [];
+
+    /// <param name="measured">Whether the frame counts toward the summary. The caller decides when the warm-up is over.</param>
+    public void Add(Sample sample, bool measured)
     {
         _frames++;
         if (_writer is not null)
         {
-            _writer.WriteLine(string.Join(", ", _frames, Millis(sample.Interval), Millis(sample.Build), Millis(sample.Encode), Millis(sample.Decode), Millis(sample.Apply), sample.Fps.ToString("0", CultureInfo.InvariantCulture), Millis(sample.Gpu), sample.DrawCalls, sample.Primitives));
+            _writer.WriteLine(string.Join(", ", _frames, Millis(sample.Interval), Millis(sample.Build), Millis(sample.Encode), Millis(sample.Decode), Millis(sample.Apply), Millis(sample.Gpu), sample.DrawCalls, sample.Primitives));
         }
 
-        if (_frames > _warmup)
+        if (measured)
         {
             _samples.Add(sample);
         }
     }
 
-    /// <summary>The steady state as one JSON object, with percentiles by the nearest-rank method.</summary>
-    public string Summary()
+    /// <summary>
+    /// The steady state as one JSON object, with percentiles by the nearest-rank method. The two
+    /// clocks are reported beside each other: the animation's and the wall's. Their ratio says
+    /// whether the motion ran at real speed, which a still shot cannot.
+    /// </summary>
+    public string Summary(double animatedSeconds, double wallSeconds)
     {
         var summary = new Dictionary<string, object>
         {
             ["frames"] = _frames,
-            ["warmup_frames"] = Math.Min(_warmup, _frames),
+            ["frames_before_measurement"] = _frames - _samples.Count,
             ["measured_frames"] = _samples.Count,
             ["refresh_hz"] = 90,
             ["late_frame_after_ms"] = LateAfter,
+            ["animated_seconds"] = animatedSeconds,
+            ["wall_seconds"] = wallSeconds,
         };
         if (_samples.Count > 0)
         {
             summary["late_frames"] = _samples.Count(s => s.Interval > LateAfter);
             summary["interval_ms"] = Spread(_samples, s => s.Interval);
-            summary["fps"] = Spread(_samples, s => s.Fps);
             summary["gpu_ms"] = Spread(_samples, s => s.Gpu);
             summary["build_ms"] = Spread(_samples, s => s.Build);
             summary["encode_ms"] = Spread(_samples, s => s.Encode);
@@ -89,6 +94,11 @@ public sealed class FrameLog : IDisposable
             summary["apply_ms"] = Spread(_samples, s => s.Apply);
             summary["draw_calls"] = _samples.Max(s => s.DrawCalls);
             summary["primitives"] = _samples.Max(s => s.Primitives);
+        }
+
+        foreach (var (key, value) in Notes)
+        {
+            summary[key] = value;
         }
 
         return JsonSerializer.Serialize(summary);

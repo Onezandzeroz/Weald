@@ -123,6 +123,9 @@ public sealed class StressFeed
 
     public int AvatarCount => _avatars.Length;
 
+    /// <summary>How long the crowd has been walking, in the feed's own clock. Compared with wall-clock time it shows whether the motion ran at real speed.</summary>
+    public float Time => _time;
+
     public int ExtraDraws => _extraDraws;
 
     /// <summary>Ids of the avatar entities as they appear on the wire, for the renderer to key its nodes by.</summary>

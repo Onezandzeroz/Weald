@@ -11,13 +11,20 @@ using Hearth.Presentation;
 /// avatars, the contract codec turns it into bytes and back, and Godot draws from what was read:
 /// the room through instanced meshes, each avatar through its own skeleton. Frame times are written
 /// out and summarised, so one run's numbers can be held against another's.
+///
+/// A desktop run renders the scene into a viewport the size of a headset's display and shows it
+/// in a window, with nothing pacing the loop, so a frame's interval is what the frame costs. A
+/// headset run renders the same scene through OpenXR in the root viewport.
 /// </summary>
-public partial class HearthSpike : Node3D
+public partial class HearthSpike : Node
 {
     private static readonly ContentHash BoxHash = ContentHash.Of("hearth/spike/box");
 
     /// <summary>Eye height of a person standing at the origin, which is where the fixed view sits.</summary>
     private static readonly Vector3 StandingEye = new(0, 1.65f, 0);
+
+    /// <summary>The bone watched to confirm the engine took the poses: the first avatar's left thigh, which the walk cycle swings widest.</summary>
+    private static readonly int ProbeBone = Array.FindIndex(Rig.Bones, b => b.Kind == Rig.Kind.UpperLeg && b.Side > 0);
 
     private readonly Dictionary<UInt128, Avatar> _avatars = [];
 
@@ -31,9 +38,26 @@ public partial class HearthSpike : Node3D
 
     private FrameLog _log = null!;
 
-    private Camera3D _camera = null!;
+    /// <summary>The fixed camera of a desktop or pinned run, which orbits when asked to.</summary>
+    private Camera3D? _camera;
+
+    /// <summary>The viewport that renders the scene: the root in a headset run, a child of the requested size otherwise.</summary>
+    private Viewport _view = null!;
+
+    /// <summary>Where the scene's nodes live: under the rendering viewport.</summary>
+    private Node3D _scene = null!;
+
+    private Skeleton3D? _probe;
+
+    private Transform3D _lastNodePose;
+
+    private int _nodePoseChanges;
+
+    private ulong? _version;
 
     private long _lastFrameStart;
+
+    private long _firstFrameStart;
 
     private int _frames;
 
@@ -63,39 +87,70 @@ public partial class HearthSpike : Node3D
     private void Start()
     {
         _options = SpikeOptions.Parse(OS.GetCmdlineUserArgs());
-        _camera = GetNode<Camera3D>("Camera");
 
         if (_options.Xr)
         {
             EnableXr(_options.Pin);
+            if (_failed)
+            {
+                return;
+            }
+
+            _view = GetViewport();
+            _scene = new Node3D { Name = "Scene" };
+            AddChild(_scene);
         }
         else
         {
             // A desktop run renders at the headset's pixel count with nothing pacing it, so a
-            // frame's interval is what the frame costs.
+            // frame's interval is what the frame costs. The scene lives in a viewport of that size
+            // and the window shows it: a capture from this viewport is the frame that was drawn.
             DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
-            var window = GetWindow();
-            window.ContentScaleMode = Window.ContentScaleModeEnum.Viewport;
-            window.ContentScaleSize = _options.Resolution;
-            window.ContentScaleAspect = Window.ContentScaleAspectEnum.Keep;
+            var view = new SubViewport
+            {
+                Name = "View",
+                Size = _options.Resolution,
+                OwnWorld3D = true,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+                Msaa3D = _options.Msaa,
+            };
+            AddChild(view);
+            var display = new TextureRect
+            {
+                Name = "Display",
+                Texture = view.GetTexture(),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            };
+            display.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            AddChild(display);
+            _view = view;
+            _scene = new Node3D { Name = "Scene" };
+            view.AddChild(_scene);
         }
 
+        RenderingServer.ViewportSetMeasureRenderTime(_view.GetViewportRid(), true);
+
+        // Godot's forward is -Z, and the crowd stands that way from the origin. In a headset run
+        // that follows the headset, the camera is the tracked one instead.
+        var camera = new Camera3D { Name = "Eyes", Near = 0.05f };
         if (!_options.Xr || _options.Pin)
         {
-            // Godot's forward is -Z, and the crowd stands that way from the origin.
-            _camera.Transform = new Transform3D(Basis.Identity, StandingEye);
-            _camera.Fov = 100f;
-            _camera.Near = 0.05f;
+            camera.Transform = new Transform3D(Basis.Identity, StandingEye);
+            camera.Fov = 100f;
+            camera.Current = true;
+            _camera = camera;
         }
 
-        var viewport = GetViewport();
-        viewport.Msaa3D = _options.Msaa;
-        RenderingServer.ViewportSetMeasureRenderTime(viewport.GetViewportRid(), true);
-
-        var light = GetNode<DirectionalLight3D>("Light");
-        light.ShadowEnabled = true;
-        light.LightEnergy = 1.2f;
-        AddChild(new WorldEnvironment
+        _scene.AddChild(camera);
+        _scene.AddChild(new DirectionalLight3D
+        {
+            Name = "Sun",
+            Transform = new Transform3D(new Basis(1, 0, 0, 0, 0.866025f, -0.5f, 0, 0.5f, 0.866025f), new Vector3(0, 5, 0)),
+            ShadowEnabled = true,
+            LightEnergy = 1.2f,
+        });
+        _scene.AddChild(new WorldEnvironment
         {
             Environment = new Godot.Environment
             {
@@ -124,11 +179,11 @@ public partial class HearthSpike : Node3D
         Apply(decoded);
         GD.Print($"HEARTH_SPIKE setup: avatars={_feed.AvatarCount} bones={Rig.Bones.Length} poses={decoded.Poses.Count} " +
                  $"draws={decoded.Draws.Count} lights={decoded.Lights.Count} packet_bytes={first.ByteLength} " +
-                 $"avatar_triangles={body.Triangles} avatar_vertices={body.Vertices} " +
+                 $"avatar_triangles={body.Triangles} avatar_vertices={body.Vertices} surface_format={body.Format} " +
                  $"segments={_options.Segments} msaa={_options.MsaaSamples} xr={_options.Xr} pinned={_options.Pin} " +
-                 $"resolution={(int)viewport.GetVisibleRect().Size.X}x{(int)viewport.GetVisibleRect().Size.Y}");
+                 $"resolution={(int)_view.GetVisibleRect().Size.X}x{(int)_view.GetVisibleRect().Size.Y}");
 
-        _log = new FrameLog(_options.FramesOut, _options.Warmup);
+        _log = new FrameLog(_options.FramesOut);
         SetProcess(true);
     }
 
@@ -141,6 +196,11 @@ public partial class HearthSpike : Node3D
 
         var start = Stopwatch.GetTimestamp();
         var interval = _lastFrameStart == 0 ? 0 : Milliseconds(start - _lastFrameStart);
+        if (_firstFrameStart == 0)
+        {
+            _firstFrameStart = start;
+        }
+
         _lastFrameStart = start;
 
         var packet = _feed.Next(delta);
@@ -157,34 +217,63 @@ public partial class HearthSpike : Node3D
         Apply(decoded);
         var applied = Stopwatch.GetTimestamp();
 
+        if (_options.Orbit && _camera is not null)
+        {
+            _camera.Transform = new Transform3D(new Basis(Vector3.Up, 0.6f * MathF.Sin(_feed.Time)), StandingEye);
+        }
+
+        // Measured once past the warm-up: enough frames, and enough seconds for a machine's burst to be over.
+        var elapsed = Milliseconds(start - _firstFrameStart) / 1000;
         _log.Add(new FrameLog.Sample(
             interval,
             Milliseconds(built - start), Milliseconds(encoded - built), Milliseconds(read - encoded), Milliseconds(applied - read),
-            Engine.GetFramesPerSecond(), RenderingServer.ViewportGetMeasuredRenderTimeGpu(GetViewport().GetViewportRid()),
-            (int)Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame), (long)Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)));
+            RenderingServer.ViewportGetMeasuredRenderTimeGpu(_view.GetViewportRid()),
+            (int)Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame), (long)Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)),
+            measured: _frames + 1 > _options.Warmup && elapsed >= _options.WarmupSeconds);
+
+        // Did the node take the pose? Its global pose for the probe bone should differ from the
+        // frame before, every frame. What the renderer does with it, only a shot can show.
+        if (_probe is not null)
+        {
+            var node = _probe.GetBoneGlobalPose(ProbeBone);
+            if (node != _lastNodePose)
+            {
+                _nodePoseChanges++;
+            }
+
+            _lastNodePose = node;
+            _version ??= _probe.GetVersion();
+        }
 
         _frames++;
-        if (_options.Frames > 0 && _frames >= _options.Frames)
+        foreach (var (path, frame) in _options.Shots)
         {
-            SaveShot();
-            GD.Print($"HEARTH_SPIKE summary {_log.Summary()}");
+            if (frame == _frames)
+            {
+                SaveShot(path);
+            }
+        }
+
+        // The run ends when every limit asked for is reached; with neither, it runs until closed.
+        var longEnough = _options.Seconds <= 0 || elapsed >= _options.Seconds;
+        var manyEnough = _options.Frames <= 0 || _frames >= _options.Frames;
+        if (longEnough && manyEnough && (_options.Frames > 0 || _options.Seconds > 0))
+        {
+            foreach (var (path, frame) in _options.Shots)
+            {
+                if (frame == 0)
+                {
+                    SaveShot(path);
+                }
+            }
+
+            _log.Notes["node_pose_changes"] = _nodePoseChanges;
+            _log.Notes["skeleton_version_first_frame"] = _version ?? 0;
+            _log.Notes["skeleton_version_last_frame"] = _probe?.GetVersion() ?? 0;
+            _log.Notes["pose_probe"] = $"left upper leg of avatar 0, bone {ProbeBone}";
+            GD.Print($"HEARTH_SPIKE summary {_log.Summary(_feed.Time, Milliseconds(start - _firstFrameStart) / 1000)}");
             _log.Dispose();
             GetTree().Quit();
-        }
-    }
-
-    /// <summary>Writes what the viewport last drew, so a run can be looked at as well as timed.</summary>
-    private void SaveShot()
-    {
-        if (_options.Shot is null || DisplayServer.GetName() == "headless")
-        {
-            return;
-        }
-
-        var error = GetViewport().GetTexture().GetImage().SavePng(_options.Shot);
-        if (error != Error.Ok)
-        {
-            GD.PushError($"Could not save the shot to {_options.Shot}: {error}");
         }
     }
 
@@ -247,7 +336,11 @@ public partial class HearthSpike : Node3D
             {
                 var r = pose.LocalRotation;
                 var p = pose.LocalPosition;
-                avatar.Skeleton.SetBonePose((int)pose.BoneId, new Transform3D(new Basis(new Quaternion(r[0], r[1], r[2], r[3])), new Vector3(p[0], p[1], p[2])));
+
+                // Written the way Godot's own animation writes them, as position and rotation.
+                var bone = (int)pose.BoneId;
+                avatar.Skeleton.SetBonePoseRotation(bone, new Quaternion(r[0], r[1], r[2], r[3]));
+                avatar.Skeleton.SetBonePosePosition(bone, new Vector3(p[0], p[1], p[2]));
             }
         }
 
@@ -298,11 +391,20 @@ public partial class HearthSpike : Node3D
                 skeleton.SetBonePose(b, rest);
             }
 
-            var body = new MeshInstance3D { Mesh = avatar.Mesh, Skin = avatar.Skin, MaterialOverride = material, Name = "Body" };
+            // A mesh instance created in code points at no skeleton: the path is empty, not the
+            // parent. Without it the body would be drawn as a static mesh beside an idle skeleton,
+            // and nothing would say so. The imported scenes set it in their files.
+            var body = new MeshInstance3D { Mesh = avatar.Mesh, Skin = avatar.Skin, Skeleton = new NodePath(".."), MaterialOverride = material, Name = "Body" };
             skeleton.AddChild(body);
             root.AddChild(skeleton);
-            AddChild(root);
+            _scene.AddChild(root);
+            if (body.GetNodeOrNull(body.Skeleton) is not Skeleton3D)
+            {
+                throw new InvalidOperationException("The avatar body does not resolve to its skeleton; it would never be skinned");
+            }
+
             _avatars[ids[i]] = new Avatar(root, skeleton);
+            _probe ??= skeleton;
         }
     }
 
@@ -320,7 +422,7 @@ public partial class HearthSpike : Node3D
             Name = $"Instances {meshHash:X}",
             Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = box, InstanceCount = 16 },
         };
-        AddChild(node);
+        _scene.AddChild(node);
         var instances = new Instances(node);
         _instances[meshHash] = instances;
         return instances;
@@ -336,12 +438,12 @@ public partial class HearthSpike : Node3D
         };
         node.Name = $"Light {light.EntityId:X}";
         node.LightColor = new Color(light.Color[0], light.Color[1], light.Color[2]);
-        AddChild(node);
+        _scene.AddChild(node);
         _lights[light.EntityId] = node;
         return node;
     }
 
-    /// <summary>Routes the viewport through OpenXR, following the headset unless the view is pinned.</summary>
+    /// <summary>Routes the root viewport through OpenXR, following the headset unless the view is pinned.</summary>
     private void EnableXr(bool pin)
     {
         var openxr = XRServer.FindInterface("OpenXR");
@@ -355,9 +457,8 @@ public partial class HearthSpike : Node3D
         if (!pin)
         {
             var origin = new XROrigin3D { Name = "Headset" };
-            origin.AddChild(new XRCamera3D { Name = "Eyes", Current = true, Near = 0.05f });
+            origin.AddChild(new XRCamera3D { Name = "Eyes", Near = 0.05f, Current = true });
             AddChild(origin);
-            _camera.Current = false;
         }
     }
 
@@ -368,6 +469,21 @@ public partial class HearthSpike : Node3D
         GD.PushError(reason);
         GD.Print($"HEARTH_SPIKE failed: {reason}");
         GetTree().Quit(1);
+    }
+
+    /// <summary>Writes what the viewport last drew, so a run can be looked at as well as timed.</summary>
+    private void SaveShot(string path)
+    {
+        if (DisplayServer.GetName() == "headless")
+        {
+            return;
+        }
+
+        var error = _view.GetTexture().GetImage().SavePng(path);
+        if (error != Error.Ok)
+        {
+            GD.PushError($"Could not save the shot to {path}: {error}");
+        }
     }
 
     private static double Milliseconds(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;

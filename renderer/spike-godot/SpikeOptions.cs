@@ -16,9 +16,12 @@ public sealed record SpikeOptions(
     Viewport.Msaa Msaa,
     Vector2I Resolution,
     int Warmup,
+    double WarmupSeconds,
+    double Seconds,
     bool Xr,
     bool Pin,
-    string? Shot)
+    bool Orbit,
+    IReadOnlyList<(string Path, int Frame)> Shots)
 {
     /// <summary>Both eyes of the headset at its panel's resolution, which a desktop run renders at so its load is comparable.</summary>
     public static readonly Vector2I HeadsetResolution = new(1440 * 2, 1600);
@@ -34,6 +37,7 @@ public sealed record SpikeOptions(
 
     public const string Usage = """
         --frames=N         frames to run before quitting; 0 runs until closed (default 0)
+        --seconds=S         seconds to run, at least, from the first frame; with --frames, both must be met (default 0)
         --frames-out=PATH  write one CSV line per frame to PATH
         --avatars=N        avatars in the crowd (default 50)
         --env=N            extra instanced boxes behind the crowd (default 0)
@@ -41,9 +45,12 @@ public sealed record SpikeOptions(
         --msaa=N           0, 2, 4 or 8 (default 4)
         --resolution=WxH   desktop render resolution (default 2880x1600, both eyes of the headset)
         --warmup=N         frames left out of the summary (default 60)
+        --warmup-seconds=S  seconds left out of the summary too, so a run measures a machine's steady state, not its burst (default 0)
         --xr               render through OpenXR
         --pin              with --xr, keep the fixed standing view instead of following the headset
-        --shot=PATH        save the last frame as a PNG (desktop runs only)
+        --shot=PATH        save a frame as a PNG at the end of the run (desktop runs only)
+        --shot=PATH@FRAME  save it at frame FRAME instead, so one run can show two moments
+        --orbit            turn the fixed view slowly, so two shots from one run show whether a shot is the frame that was drawn
         """;
 
     public static SpikeOptions Parse(string[] args)
@@ -56,9 +63,12 @@ public sealed record SpikeOptions(
         var msaa = Viewport.Msaa.Msaa4X;
         var resolution = HeadsetResolution;
         var warmup = 60;
+        var warmupSeconds = 0.0;
+        var seconds = 0.0;
         var xr = false;
         var pin = false;
-        string? shot = null;
+        var orbit = false;
+        var shots = new List<(string Path, int Frame)>();
 
         foreach (var arg in args)
         {
@@ -92,9 +102,17 @@ public sealed record SpikeOptions(
                     resolution = new Vector2I(int.Parse(size[0], CultureInfo.InvariantCulture), int.Parse(size[1], CultureInfo.InvariantCulture));
                     break;
                 case "--warmup": warmup = Number(key, value); break;
+                case "--warmup-seconds": warmupSeconds = Clock(key, value); break;
+                case "--seconds": seconds = Clock(key, value); break;
                 case "--xr": xr = true; break;
                 case "--pin": pin = true; break;
-                case "--shot": shot = value; break;
+                case "--orbit": orbit = true; break;
+                case "--shot":
+                    var at = value.LastIndexOf('@');
+                    shots.Add(at > 0 && int.TryParse(value[(at + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var frame)
+                        ? (value[..at], frame)
+                        : (value, 0));
+                    break;
                 default: throw new FormatException($"Unknown argument {key}. Options:\n{Usage}");
             }
         }
@@ -104,7 +122,17 @@ public sealed record SpikeOptions(
             throw new FormatException("--pin keeps the view fixed in VR; it needs --xr.");
         }
 
-        return new SpikeOptions(frames, framesOut, avatars, env, segments, msaa, resolution, warmup, xr, pin, shot);
+        return new SpikeOptions(frames, framesOut, avatars, env, segments, msaa, resolution, warmup, warmupSeconds, seconds, xr, pin, orbit, shots);
+    }
+
+    private static double Clock(string key, string value)
+    {
+        if (!double.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds))
+        {
+            throw Bad(key, value, "a number of seconds");
+        }
+
+        return seconds;
     }
 
     private static int Number(string key, string value)
