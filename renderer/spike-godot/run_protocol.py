@@ -37,6 +37,11 @@ EARLY_SHOT_FRAME = 60
 CLOCK_COUNTER = r"\Processor Information(*)\% Processor Performance"
 
 
+def environment() -> dict:
+    """The process environment Godot needs on this machine: the per-user .NET runtime."""
+    return dict(os.environ, DOTNET_ROOT=str(DOTNET_ROOT))
+
+
 def nominal_mhz() -> int:
     with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
         return winreg.QueryValueEx(key, "~MHz")[0]
@@ -62,24 +67,36 @@ def clock_mhz(samples: Path) -> dict:
     }
 
 
+def sampled_run(command: list[str], out: Path) -> subprocess.CompletedProcess:
+    """Runs a command with the CPU clock sampled once a second into a file beside <out>."""
+    clock_samples = out.with_name(out.name + "-clock.csv")
+    sampler = subprocess.Popen(["typeperf", CLOCK_COUNTER, "-si", "1", "-sc", str(RUN_SECONDS + 4), "-o", str(clock_samples)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        return subprocess.run(command, capture_output=True, text=True, errors="replace", env=environment(), timeout=RUN_SECONDS + 120)
+    finally:
+        # The sampler outlives a full run by a few seconds. A run that ended early must not sit
+        # waiting for it: that wait once hid the failure message behind its own timeout.
+        try:
+            sampler.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            sampler.kill()
+            sampler.wait()
+
+
 def run(godot: Path, avatars: int, out: Path) -> dict:
     """One run. Returns the setup line, the summary and the clock, and fails loudly if the run shows no motion."""
     csv_path = out.with_suffix(".csv")
     early, late = out.with_name(out.name + "-early.png"), out.with_name(out.name + "-late.png")
     clock_samples = out.with_name(out.name + "-clock.csv")
-    env = dict(os.environ, DOTNET_ROOT=str(DOTNET_ROOT))
 
-    sampler = subprocess.Popen(["typeperf", CLOCK_COUNTER, "-si", "1", "-sc", str(RUN_SECONDS + 4), "-o", str(clock_samples)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        command = [
-            str(godot), "--path", str(PROJECT), "--resolution", "1920x1080", "--position", "100,100", "--quit-after", "90000", "++",
-            f"--seconds={RUN_SECONDS}", f"--warmup-seconds={WARMUP_SECONDS}", f"--avatars={avatars}",
-            f"--frames-out={csv_path}", f"--shot={early}@{EARLY_SHOT_FRAME}", f"--shot={late}",
-        ]
-        result = subprocess.run(command, capture_output=True, text=True, errors="replace", env=env, timeout=RUN_SECONDS + 120)
-    finally:
-        sampler.wait(timeout=30)
+    # The project enables OpenXR; "--xr-mode off" keeps a desktop run from trying to start it.
+    command = [
+        str(godot), "--xr-mode", "off", "--path", str(PROJECT), "--resolution", "1920x1080", "--position", "100,100", "--quit-after", "90000", "++",
+        f"--seconds={RUN_SECONDS}", f"--warmup-seconds={WARMUP_SECONDS}", f"--avatars={avatars}",
+        f"--frames-out={csv_path}", f"--shot={early}@{EARLY_SHOT_FRAME}", f"--shot={late}",
+    ]
+    result = sampled_run(command, out)
 
     out.with_suffix(".log").write_text(result.stdout + result.stderr, encoding="utf-8")
     setup = next((line for line in result.stdout.splitlines() if line.startswith("HEARTH_SPIKE setup:")), None)

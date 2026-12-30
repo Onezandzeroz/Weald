@@ -80,7 +80,7 @@ It is a proxy: mono, with one view's draw calls. Each run is 30 seconds: the fir
 and discarded, the last 15 are measured. `renderer/spike-godot/run_protocol.py` runs the matrix.
 
 ```
-Godot --path renderer/spike-godot --resolution 1920x1080 ++ --seconds=30 --warmup-seconds=15 \
+Godot --xr-mode off --path renderer/spike-godot --resolution 1920x1080 ++ --seconds=30 --warmup-seconds=15 \
       --avatars=50 --frames-out=<csv> --shot=<early.png>@60 --shot=<late.png>
 ```
 
@@ -89,8 +89,11 @@ pinned at the standing pose so the crowd fills it whatever way the headset lies.
 compositor, the real pacing. SteamVR's render resolution is set to 100 percent and recorded.
 
 ```
-Godot --path renderer/spike-godot ++ --xr --pin --seconds=35 --warmup-seconds=15 --avatars=50
+Godot --xr-mode on --path renderer/spike-godot ++ --xr --pin --seconds=35 --warmup-seconds=15 --avatars=50
 ```
+
+The project enables OpenXR, so a run says which it wants: `--xr-mode off` for the desktop, `on` for
+the headset. Without a runtime, a headset run reports that and exits; it cannot block on a dialog.
 
 Each configuration runs three times. A run's evidence is its setup line with the run's exact
 parameters, its summary of percentiles as JSON, its per-frame CSV, its CPU clock per second, and
