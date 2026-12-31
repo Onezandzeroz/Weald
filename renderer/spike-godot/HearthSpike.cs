@@ -20,9 +20,6 @@ public partial class HearthSpike : Node
 {
     private static readonly ContentHash BoxHash = ContentHash.Of("hearth/spike/box");
 
-    /// <summary>Eye height of a person standing at the origin, which is where the fixed view sits.</summary>
-    private static readonly Vector3 StandingEye = new(0, 1.65f, 0);
-
     /// <summary>The bone watched to confirm the engine took the poses: the first avatar's left thigh, which the walk cycle swings widest.</summary>
     private static readonly int ProbeBone = Array.FindIndex(Rig.Bones, b => b.Kind == Rig.Kind.UpperLeg && b.Side > 0);
 
@@ -40,6 +37,18 @@ public partial class HearthSpike : Node
 
     /// <summary>The fixed camera of a desktop or pinned run, which orbits when asked to.</summary>
     private Camera3D? _camera;
+
+    /// <summary>Where a person stands at the origin looks: eye height, level, forward is -Z in Godot.</summary>
+    private static readonly Transform3D Standing = new(Basis.Identity, new Vector3(0, 1.65f, 0));
+
+    /// <summary>The OpenXR interface of a headset run, kept so the setup line can name what the runtime asked for.</summary>
+    private XRInterface? _xr;
+
+    /// <summary>The tracked camera of a headset run. A plain camera will not do: the stereo viewport refuses one.</summary>
+    private XRCamera3D? _xrCamera;
+
+    /// <summary>Frames in which the engine had written the headset's tracked pose over the standing one, and it was replaced.</summary>
+    private int _trackedPoseReplaced;
 
     /// <summary>The viewport that renders the scene: the root in a headset run, a child of the requested size otherwise.</summary>
     private Viewport _view = null!;
@@ -90,7 +99,7 @@ public partial class HearthSpike : Node
 
         if (_options.Xr)
         {
-            EnableXr(_options.Pin);
+            EnableXr();
             if (_failed)
             {
                 return;
@@ -131,18 +140,23 @@ public partial class HearthSpike : Node
 
         RenderingServer.ViewportSetMeasureRenderTime(_view.GetViewportRid(), true);
 
-        // Godot's forward is -Z, and the crowd stands that way from the origin. In a headset run
-        // that follows the headset, the camera is the tracked one instead.
-        var camera = new Camera3D { Name = "Eyes", Near = 0.05f };
-        if (!_options.Xr || _options.Pin)
+        Camera3D camera;
+        if (_xrCamera is not null)
         {
-            camera.Transform = new Transform3D(Basis.Identity, StandingEye);
-            camera.Fov = 100f;
-            camera.Current = true;
-            _camera = camera;
+            camera = _xrCamera;
+            if (_options.Pin)
+            {
+                // Replace the tracked pose as late before the draw as the engine allows.
+                RenderingServer.FramePreDraw += PinView;
+            }
         }
-
-        _scene.AddChild(camera);
+        else
+        {
+            // Godot's forward is -Z, and the crowd stands that way from the origin.
+            camera = new Camera3D { Name = "Eyes", Near = 0.05f, Transform = Standing, Fov = 100f, Current = true };
+            _camera = camera;
+            _scene.AddChild(camera);
+        }
         _scene.AddChild(new DirectionalLight3D
         {
             Name = "Sun",
@@ -180,10 +194,12 @@ public partial class HearthSpike : Node
         GD.Print($"HEARTH_SPIKE setup: avatars={_feed.AvatarCount} bones={Rig.Bones.Length} poses={decoded.Poses.Count} " +
                  $"draws={decoded.Draws.Count} lights={decoded.Lights.Count} packet_bytes={first.ByteLength} " +
                  $"avatar_triangles={body.Triangles} avatar_vertices={body.Vertices} surface_format={body.Format} " +
-                 $"segments={_options.Segments} msaa={_options.MsaaSamples} xr={_options.Xr} pinned={_options.Pin} " +
-                 $"resolution={(int)_view.GetVisibleRect().Size.X}x{(int)_view.GetVisibleRect().Size.Y}");
+                 $"segments={_options.Segments} msaa={_options.MsaaSamples} " +
+                 (_xr is null
+                     ? $"xr=False resolution={(int)_view.GetVisibleRect().Size.X}x{(int)_view.GetVisibleRect().Size.Y}"
+                     : $"xr={_xr.GetName()} pinned={_options.Pin} eye={(int)_xr.GetRenderTargetSize().X}x{(int)_xr.GetRenderTargetSize().Y} "));
 
-        _log = new FrameLog(_options.FramesOut);
+        _log = new FrameLog(_options.FramesOut, paced: _options.Xr);
         SetProcess(true);
     }
 
@@ -219,8 +235,10 @@ public partial class HearthSpike : Node
 
         if (_options.Orbit && _camera is not null)
         {
-            _camera.Transform = new Transform3D(new Basis(Vector3.Up, 0.6f * MathF.Sin(_feed.Time)), StandingEye);
+            _camera.Transform = new Transform3D(new Basis(Vector3.Up, 0.6f * MathF.Sin(_feed.Time)), Standing.Origin);
         }
+
+        PinView();
 
         // Measured once past the warm-up: enough frames, and enough seconds for a machine's burst to be over.
         var elapsed = Milliseconds(start - _firstFrameStart) / 1000;
@@ -268,11 +286,13 @@ public partial class HearthSpike : Node
             }
 
             _log.Notes["node_pose_changes"] = _nodePoseChanges;
+            _log.Notes["tracked_pose_replaced"] = _trackedPoseReplaced;
             _log.Notes["skeleton_version_first_frame"] = _version ?? 0;
             _log.Notes["skeleton_version_last_frame"] = _probe?.GetVersion() ?? 0;
             _log.Notes["pose_probe"] = $"left upper leg of avatar 0, bone {ProbeBone}";
-            GD.Print($"HEARTH_SPIKE summary {_log.Summary(_feed.Time, Milliseconds(start - _firstFrameStart) / 1000)}");
+            var summary = _log.Summary(_feed.Time, Milliseconds(start - _firstFrameStart) / 1000);
             _log.Dispose();
+            GD.Print($"HEARTH_SPIKE summary {summary}");
             GetTree().Quit();
         }
     }
@@ -443,8 +463,8 @@ public partial class HearthSpike : Node
         return node;
     }
 
-    /// <summary>Routes the root viewport through OpenXR, following the headset unless the view is pinned.</summary>
-    private void EnableXr(bool pin)
+    /// <summary>Routes the root viewport through OpenXR and mounts the headset's tracked camera, which a pinned run holds at the standing pose.</summary>
+    private void EnableXr()
     {
         var openxr = XRServer.FindInterface("OpenXR");
         if (openxr is null || !openxr.IsInitialized())
@@ -453,13 +473,35 @@ public partial class HearthSpike : Node
             return;
         }
 
+        _xr = openxr;
         GetViewport().UseXR = true;
-        if (!pin)
+
+        // The headset's own camera, under its origin at the floor point where a person would stand.
+        var origin = new XROrigin3D { Name = "Headset" };
+        _xrCamera = new XRCamera3D { Name = "Eyes", Near = 0.05f, Current = true };
+        origin.AddChild(_xrCamera);
+        AddChild(origin);
+    }
+
+    /// <summary>
+    /// Puts the tracked camera back at the standing pose. The headset lies on the desk, pointing
+    /// wherever it points; the measurement needs the crowd in view, so the view is pinned here, once
+    /// a frame from process and again just before the draw, whichever the engine leaves until last.
+    /// </summary>
+    private void PinView()
+    {
+        if (_xrCamera is null || !_options.Pin || IsStanding(_xrCamera.Transform))
         {
-            var origin = new XROrigin3D { Name = "Headset" };
-            origin.AddChild(new XRCamera3D { Name = "Eyes", Near = 0.05f, Current = true });
-            AddChild(origin);
+            return;
         }
+
+        _xrCamera.Transform = Standing;
+        _trackedPoseReplaced++;
+    }
+
+    private static bool IsStanding(Transform3D t)
+    {
+        return t.Origin.DistanceTo(Standing.Origin) < 0.001f && t.Basis.Y.DistanceTo(Vector3.Up) < 0.001f && t.Basis.Z.DistanceTo(Vector3.Back) < 0.001f;
     }
 
     /// <summary>Stops the spike with a reason on stdout and a failure exit code, instead of a stack trace.</summary>

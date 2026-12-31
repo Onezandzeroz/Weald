@@ -24,8 +24,8 @@ from pathlib import Path
 import run_protocol as base
 
 COUNTS = (20, 50)
-WARMUP_SECONDS, RUN_SECONDS = 15, 35  # 15 s of warm-up, then 20 s: 1,800 frames at 90 Hz
-MIN_MEASURED_FRAMES = 1800
+WARMUP_SECONDS, RUN_SECONDS = 15, 35  # 15 s of warm-up, then 20 s measured
+MIN_MEASURED_SECONDS = 20.0  # 1,800 frames at 90 Hz, 2,400 at 120 Hz: the rule is in seconds
 
 
 def run(godot: Path, avatars: int, out: Path) -> dict:
@@ -48,12 +48,13 @@ def run(godot: Path, avatars: int, out: Path) -> dict:
         raise SystemExit(f"Run {out.name} failed (exit {result.returncode}): {failed or result.stdout[-800:]}")
 
     measured = json.loads(summary[len("HEARTH_SPIKE summary "):])
-    if measured.get("late_frames") is None or measured["measured_frames"] < MIN_MEASURED_FRAMES:
-        raise SystemExit(f"Run {out.name} measured {measured.get('measured_frames', 0)} frames, fewer than the "
-                         f"{MIN_MEASURED_FRAMES} of a headset that was presenting. Was SteamVR running with the headset on?")
+    if measured.get("late_frames") is None or measured.get("measured_seconds", 0) < MIN_MEASURED_SECONDS - 0.5:
+        raise SystemExit(f"Run {out.name} measured {measured.get('measured_seconds', 0):.1f} s, less than the "
+                         f"{MIN_MEASURED_SECONDS:.0f} s of a headset that was presenting. Is SteamVR running with the headset connected?")
     if measured.get("node_pose_changes", 0) < measured["measured_frames"]:
         raise SystemExit(f"Run {out.name}: the avatars' bones did not take a new pose every frame. Not recording it.")
     measured["cpu_clock"] = base.clock_mhz(clock_samples)
+    measured["eye"] = next((word[4:] for word in setup.split() if word.startswith("eye=")), "?")
     out.with_suffix(".json").write_text(json.dumps(measured, indent=2), encoding="utf-8")
 
     with open(csv_path, "rb") as src, gzip.open(csv_path.with_suffix(".csv.gz"), "wb", compresslevel=9) as dst:
@@ -79,21 +80,22 @@ def main() -> None:
             record = run(args.godot, avatars, args.out / name)
             runs.append((avatars, index, record["setup"], record["summary"]))
             s = record["summary"]
-            print(f"  interval p50 {s['interval_ms']['p50']:.2f} ms, p99 {s['interval_ms']['p99']:.2f} ms, late {s['late_frames']} "
-                  f"of {s['measured_frames']}; GPU p99 {s['gpu_ms']['p99']:.2f} ms; cpu {s['cpu_clock']['p50_mhz']} MHz", flush=True)
+            print(f"  {s['refresh_hz']:.0f} Hz, eye {s['eye']}: interval p50 {s['interval_ms']['p50']:.2f} ms, "
+                  f"p99 {s['interval_ms']['p99']:.2f} ms, max {s['interval_ms']['max']:.2f} ms, late {s['late_frames']} "
+                  f"of {s['measured_frames']} frames; cpu {s['cpu_clock']['p50_mhz']} MHz", flush=True)
 
-    print("\n| Avatars | Runs | measured frames (least) | late frames (most) | interval p99 (worst) | interval max | GPU p99 | CPU clock p50 | Rule |")
+    print("\n| Avatars | Runs | Refresh | Eye | measured s (least) | late frames (most) | interval p99 (worst) | interval max (worst) | CPU clock p50 | Rule |")
     print("|---:|---:|---:|---:|---:|---:|---:|---:|---|")
     verdicts = {}
     for avatars in args.counts:
         summaries = [s for a, _, _, s in runs if a == avatars]
-        least = min(s["measured_frames"] for s in summaries)
+        least = min(s["measured_seconds"] for s in summaries)
         late = max(s["late_frames"] for s in summaries)
-        verdict = "**pass**" if least >= MIN_MEASURED_FRAMES and late == 0 else "**miss**"
+        verdict = "**pass**" if least >= MIN_MEASURED_SECONDS - 0.5 and late == 0 else "**miss**"
         verdicts[avatars] = verdict
         clocks = [s["cpu_clock"]["p50_mhz"] for s in summaries]
-        print(f"| {avatars} | {len(summaries)} | {least:,} | {late} | {max(s['interval_ms']['p99'] for s in summaries):.2f} ms | "
-              f"{max(s['interval_ms']['max'] for s in summaries):.2f} ms | {max(s['gpu_ms']['p99'] for s in summaries):.2f} ms | "
+        print(f"| {avatars} | {len(summaries)} | {summaries[0]['refresh_hz']:.0f} Hz | {summaries[0]['eye']} | {least:.1f} | {late} | "
+              f"{max(s['interval_ms']['p99'] for s in summaries):.2f} ms | {max(s['interval_ms']['max'] for s in summaries):.2f} ms | "
               f"{statistics.median(clocks):.0f} MHz | {verdict} |")
 
     (args.out / "runs.json").write_text(json.dumps([

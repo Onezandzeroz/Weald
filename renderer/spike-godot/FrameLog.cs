@@ -12,11 +12,22 @@ using System.Text.Json;
 /// </summary>
 public sealed class FrameLog : IDisposable
 {
-    /// <summary>The headset's refresh period. A frame must be produced within it to hold the rate.</summary>
-    public const double RefreshInterval = 1000.0 / 90;
+    /// <summary>Whether a compositor paces the loop, as a headset's does. A desktop run is not paced.</summary>
+    private readonly bool _paced;
+
+    private readonly List<double> _warmupIntervals = [];
+
+    /// <summary>
+    /// The refresh rate a paced run is held to, or 0 when nothing paces it. It is read off the
+    /// warm-up frames: a compositor releases a frame per refresh period, so their median interval
+    /// is that period. The engine does not report the rate itself.
+    /// </summary>
+    public double RefreshHz { get; private set; }
 
     /// <summary>A frame slower than this has missed its slot and the compositor reprojects the last one.</summary>
-    public const double LateAfter = RefreshInterval * 1.5;
+    public double LateAfter => RefreshHz > 0 ? 1000.0 / RefreshHz * 1.5 : double.MaxValue;
+
+    private double _measuredSeconds;
 
     /// <param name="Interval">Wall-clock time since the previous frame began. The frame's cost.</param>
     /// <param name="Build">The kernel's work: drawing the world and posing the avatars.</param>
@@ -37,11 +48,13 @@ public sealed class FrameLog : IDisposable
 
     private int _frames;
 
-    public FrameLog(string? path)
+    public FrameLog(string? path, bool paced)
     {
+        _paced = paced;
         if (path is not null)
         {
-            _writer = new StreamWriter(path, append: false) { NewLine = "\n" };
+            // Flushed as it is written: a run that is killed must still leave its frames on disk.
+            _writer = new StreamWriter(path, append: false) { NewLine = "\n", AutoFlush = true };
             _writer.WriteLine(string.Join(", ", Columns));
         }
     }
@@ -60,10 +73,24 @@ public sealed class FrameLog : IDisposable
             _writer.WriteLine(string.Join(", ", _frames, Millis(sample.Interval), Millis(sample.Build), Millis(sample.Encode), Millis(sample.Decode), Millis(sample.Apply), Millis(sample.Gpu), sample.DrawCalls, sample.Primitives));
         }
 
-        if (measured)
+        if (!measured)
         {
-            _samples.Add(sample);
+            if (_paced && sample.Interval > 0)
+            {
+                _warmupIntervals.Add(sample.Interval);
+            }
+
+            return;
         }
+
+        if (_paced && RefreshHz == 0 && _warmupIntervals.Count > 0)
+        {
+            _warmupIntervals.Sort();
+            RefreshHz = Math.Round(1000.0 / _warmupIntervals[_warmupIntervals.Count / 2]);
+        }
+
+        _samples.Add(sample);
+        _measuredSeconds += sample.Interval / 1000;
     }
 
     /// <summary>
@@ -78,7 +105,8 @@ public sealed class FrameLog : IDisposable
             ["frames"] = _frames,
             ["frames_before_measurement"] = _frames - _samples.Count,
             ["measured_frames"] = _samples.Count,
-            ["refresh_hz"] = 90,
+            ["refresh_hz"] = RefreshHz,
+            ["measured_seconds"] = _measuredSeconds,
             ["late_frame_after_ms"] = LateAfter,
             ["animated_seconds"] = animatedSeconds,
             ["wall_seconds"] = wallSeconds,
