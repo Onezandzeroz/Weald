@@ -37,14 +37,23 @@ public sealed class FrameLog : IDisposable
     /// <param name="Gpu">What the engine reports for the GPU's render of the frame before this one.</param>
     public readonly record struct Sample(double Interval, double Build, double Encode, double Decode, double Apply, double Gpu, int DrawCalls, long Primitives);
 
+    /// <summary>What the garbage collector did between this frame and the last: bytes allocated, and collections by generation.</summary>
+    private readonly record struct Collections(long AllocatedBytes, int Gen0, int Gen1, int Gen2);
+
     private static readonly string[] Columns =
     [
         "frame", "interval_ms", "build_ms", "encode_ms", "decode_ms", "apply_ms", "gpu_ms", "draw_calls", "primitives",
+        "alloc_kb", "gen0", "gen1", "gen2",
     ];
 
     private readonly StreamWriter? _writer;
 
     private readonly List<Sample> _samples = [];
+    private readonly List<Collections> _collections = [];
+
+    private long _allocatedBytes;
+    private int _gen0, _gen1, _gen2;
+    private bool _counted;
 
     private int _frames;
 
@@ -68,9 +77,17 @@ public sealed class FrameLog : IDisposable
     public void Add(Sample sample, bool measured)
     {
         _frames++;
+
+        // Read at the same point each frame, so a frame's counts cover the span of its interval.
+        var allocated = GC.GetTotalAllocatedBytes();
+        var (g0, g1, g2) = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2));
+        var collected = _counted ? new Collections(allocated - _allocatedBytes, g0 - _gen0, g1 - _gen1, g2 - _gen2) : default;
+        (_allocatedBytes, _gen0, _gen1, _gen2, _counted) = (allocated, g0, g1, g2, true);
+
         if (_writer is not null)
         {
-            _writer.WriteLine(string.Join(", ", _frames, Millis(sample.Interval), Millis(sample.Build), Millis(sample.Encode), Millis(sample.Decode), Millis(sample.Apply), Millis(sample.Gpu), sample.DrawCalls, sample.Primitives));
+            _writer.WriteLine(string.Join(", ", _frames, Millis(sample.Interval), Millis(sample.Build), Millis(sample.Encode), Millis(sample.Decode), Millis(sample.Apply), Millis(sample.Gpu), sample.DrawCalls, sample.Primitives,
+                collected.AllocatedBytes / 1024, collected.Gen0, collected.Gen1, collected.Gen2));
         }
 
         if (!measured)
@@ -90,6 +107,7 @@ public sealed class FrameLog : IDisposable
         }
 
         _samples.Add(sample);
+        _collections.Add(collected);
         _measuredSeconds += sample.Interval / 1000;
     }
 
@@ -122,6 +140,22 @@ public sealed class FrameLog : IDisposable
             summary["apply_ms"] = Spread(_samples, s => s.Apply);
             summary["draw_calls"] = _samples.Max(s => s.DrawCalls);
             summary["primitives"] = _samples.Max(s => s.Primitives);
+            summary["alloc_kb_per_frame"] = _collections.Average(c => c.AllocatedBytes) / 1024.0;
+            summary["collections"] = new Dictionary<string, int>
+            {
+                ["gen0"] = _collections.Sum(c => c.Gen0),
+                ["gen1"] = _collections.Sum(c => c.Gen1),
+                ["gen2"] = _collections.Sum(c => c.Gen2),
+            };
+
+            // The interval of the frames a collection fell in, beside the others: whether the tail is the collector's.
+            summary["interval_ms_by_collections"] = new Dictionary<string, object?>
+            {
+                ["none"] = SpreadWhere(c => c.Gen0 + c.Gen1 + c.Gen2 == 0),
+                ["gen0"] = SpreadWhere(c => c.Gen0 > 0 && c.Gen1 + c.Gen2 == 0),
+                ["gen1"] = SpreadWhere(c => c.Gen1 > 0 && c.Gen2 == 0),
+                ["gen2"] = SpreadWhere(c => c.Gen2 > 0),
+            };
         }
 
         foreach (var (key, value) in Notes)
@@ -134,13 +168,40 @@ public sealed class FrameLog : IDisposable
 
     private static Dictionary<string, double> Spread(List<Sample> samples, Func<Sample, double> pick)
     {
-        var values = new double[samples.Count];
-        for (var i = 0; i < values.Length; i++)
+        var values = new List<double>(samples.Count);
+        for (var i = 0; i < samples.Count; i++)
         {
-            values[i] = pick(samples[i]);
+            values.Add(pick(samples[i]));
         }
 
-        Array.Sort(values);
+        return Spread(values);
+    }
+
+    /// <summary>The interval of the measured frames whose collections match, or null when no frame does.</summary>
+    private object? SpreadWhere(Func<Collections, bool> match)
+    {
+        var values = new List<double>();
+        for (var i = 0; i < _samples.Count; i++)
+        {
+            if (match(_collections[i]))
+            {
+                values.Add(_samples[i].Interval);
+            }
+        }
+
+        if (values.Count == 0)
+        {
+            return null;
+        }
+
+        var spread = Spread(values);
+        spread["frames"] = values.Count;
+        return spread;
+    }
+
+    private static Dictionary<string, double> Spread(List<double> values)
+    {
+        values.Sort();
         return new Dictionary<string, double>
         {
             ["p50"] = Percentile(values, 50),
@@ -150,7 +211,7 @@ public sealed class FrameLog : IDisposable
         };
     }
 
-    private static double Percentile(double[] sorted, double p) => sorted[(int)Math.Ceiling(p / 100 * sorted.Length) - 1];
+    private static double Percentile(List<double> sorted, double p) => sorted[(int)Math.Ceiling(p / 100 * sorted.Count) - 1];
 
     private static string Millis(double value) => value.ToString("0.000", CultureInfo.InvariantCulture);
 

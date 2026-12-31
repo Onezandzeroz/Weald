@@ -1,7 +1,7 @@
 """Runs the renderer spike's measurement protocol and keeps every run's evidence.
 
-Desktop proxy only: the headset runs are driven by hand, because they need SteamVR up and a
-person to put the headset on the desk. See docs/05-product/08-renderer-spike-protocol.md.
+Desktop proxy only; the headset runs have their own runner, run_headset.py, which needs SteamVR
+up and the headset on the desk. See docs/05-product/08-renderer-spike-protocol.md.
 
 Each run loads the machine for a warm-up before it measures, because a laptop's first seconds
 run at a burst clock that its sustained load cannot hold. The CPU clock is sampled every second
@@ -9,6 +9,8 @@ through the run and kept with the evidence, so a run says which clock it measure
 
     py -3.10 renderer/spike-godot/run_protocol.py                 # the full matrix, three runs per count
     py -3.10 renderer/spike-godot/run_protocol.py --runs 1        # one pass, for a smoke check
+    py -3.10 renderer/spike-godot/run_protocol.py --counts 50 --msaa 0 --out results/<date>-desktop-msaa0
+        # a diagnostic: where the GPU's time goes. Not the protocol's matrix.
 """
 
 import argparse
@@ -84,7 +86,7 @@ def sampled_run(command: list[str], out: Path) -> subprocess.CompletedProcess:
             sampler.wait()
 
 
-def run(godot: Path, avatars: int, out: Path) -> dict:
+def run(godot: Path, avatars: int, out: Path, msaa: int = 4) -> dict:
     """One run. Returns the setup line, the summary and the clock, and fails loudly if the run shows no motion."""
     csv_path = out.with_suffix(".csv")
     early, late = out.with_name(out.name + "-early.png"), out.with_name(out.name + "-late.png")
@@ -93,7 +95,7 @@ def run(godot: Path, avatars: int, out: Path) -> dict:
     # The project enables OpenXR; "--xr-mode off" keeps a desktop run from trying to start it.
     command = [
         str(godot), "--xr-mode", "off", "--path", str(PROJECT), "--resolution", "1920x1080", "--position", "100,100", "--quit-after", "90000", "++",
-        f"--seconds={RUN_SECONDS}", f"--warmup-seconds={WARMUP_SECONDS}", f"--avatars={avatars}",
+        f"--seconds={RUN_SECONDS}", f"--warmup-seconds={WARMUP_SECONDS}", f"--avatars={avatars}", f"--msaa={msaa}",
         f"--frames-out={csv_path}", f"--shot={early}@{EARLY_SHOT_FRAME}", f"--shot={late}",
     ]
     result = sampled_run(command, out)
@@ -113,10 +115,7 @@ def run(godot: Path, avatars: int, out: Path) -> dict:
 
     # Two shots from one run must differ when avatars are animated. When they matched, once, the
     # avatars turned out to be drawn as static meshes and every timing had been of the wrong scene.
-    halve(early)
-    halve(late)
-    if avatars > 0 and early.read_bytes() == late.read_bytes():
-        raise SystemExit(f"Run {out.name} shows no motion: the shots at frame {EARLY_SHOT_FRAME} and at the end are identical. Not recording it.")
+    keep_shots(early, late, out.name, animated=avatars > 0)
 
     # Thirty seconds of frames is most of a megabyte of text; it compresses five times over.
     with open(csv_path, "rb") as src, gzip.open(csv_path.with_suffix(".csv.gz"), "wb", compresslevel=9) as dst:
@@ -135,13 +134,25 @@ def halve(png_path: Path) -> None:
         shot.resize((shot.width // 2, shot.height // 2), Image.LANCZOS).save(png_path, optimize=True)
 
 
+def keep_shots(early: Path, late: Path, name: str, animated: bool) -> None:
+    """Keeps a run's two shots at half size, and refuses the run when they match: an animated crowd cannot draw the same frame twice."""
+    halve(early)
+    halve(late)
+    if animated and early.read_bytes() == late.read_bytes():
+        raise SystemExit(f"Run {name} shows no motion: its two shots are identical. Not recording it.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--godot", type=Path, default=DEFAULT_GODOT)
     parser.add_argument("--counts", type=int, nargs="+", default=list(COUNTS))
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--out", type=Path, default=PROJECT / "results" / f"{date.today().isoformat()}-desktop")
+    parser.add_argument("--msaa", type=int, default=4, choices=(0, 2, 4, 8),
+                        help="samples per pixel (default 4, the protocol's). Another value is a diagnostic: keep it in its own directory.")
     args = parser.parse_args()
+    # Absolute, because Godot resolves the paths it is given against the project folder, not here.
+    args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
 
     runs = []
@@ -149,7 +160,7 @@ def main() -> None:
         for index in range(1, args.runs + 1):
             name = f"avatars-{avatars:02d}-run-{index}"
             print(f"running {name} ({RUN_SECONDS}s) ...", flush=True)
-            record = run(args.godot, avatars, args.out / name)
+            record = run(args.godot, avatars, args.out / name, args.msaa)
             runs.append((avatars, index, record["setup"], record["summary"]))
             interval, clock = record["summary"]["interval_ms"], record["summary"]["cpu_clock"]
             print(f"  interval p50 {interval['p50']:.2f} ms, p99 {interval['p99']:.2f} ms; cpu {clock['p50_mhz']} MHz (min {clock['min_mhz']})", flush=True)

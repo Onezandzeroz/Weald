@@ -23,8 +23,13 @@ public sealed record SpikeOptions(
     bool Orbit,
     IReadOnlyList<(string Path, int Frame)> Shots)
 {
-    /// <summary>Both eyes of the headset at its panel's resolution, which a desktop run renders at so its load is comparable.</summary>
-    public static readonly Vector2I HeadsetResolution = new(1440 * 2, 1600);
+    /// <summary>
+    /// What SteamVR asks of an Index at the reference setting of 100 percent: 2016 by 2240 per eye,
+    /// which is 1.4 times the panel on each axis, not the panel itself. A desktop run renders both
+    /// eyes of it, so its load of pixels is the headset's. The first matrix rendered the panel's
+    /// 2880 by 1600 and so drew half the pixels.
+    /// </summary>
+    public static readonly Vector2I ReferenceResolution = new(2016 * 2, 2240);
 
     /// <summary>The samples per pixel the MSAA setting names, for the setup line of a run.</summary>
     public int MsaaSamples => Msaa switch
@@ -43,7 +48,7 @@ public sealed record SpikeOptions(
         --env=N            extra instanced boxes behind the crowd (default 0)
         --segments=N       segments around each bone of the avatar mesh (default 28)
         --msaa=N           0, 2, 4 or 8 (default 4)
-        --resolution=WxH   desktop render resolution (default 2880x1600, both eyes of the headset)
+        --resolution=WxH   desktop render resolution (default 4032x2240, both eyes of an Index at SteamVR's 100 percent)
         --warmup=N         frames left out of the summary (default 60)
         --warmup-seconds=S  seconds left out of the summary too, so a run measures a machine's steady state, not its burst (default 0)
         --xr               render through OpenXR
@@ -61,7 +66,7 @@ public sealed record SpikeOptions(
         var env = 0;
         var segments = AvatarFactory.DefaultSegments;
         var msaa = Viewport.Msaa.Msaa4X;
-        var resolution = HeadsetResolution;
+        var resolution = ReferenceResolution;
         var warmup = 60;
         var warmupSeconds = 0.0;
         var seconds = 0.0;

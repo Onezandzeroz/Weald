@@ -492,3 +492,6 @@ docs/pdf/.build/
 
 # Godot cache for the renderer spike.
 .godot/
+
+# Godot editor writes a default OpenXR action map into the spike project; the spike uses no actions.
+renderer/spike-godot/openxr_action_map.tres

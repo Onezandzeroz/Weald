@@ -14,7 +14,8 @@ using Hearth.Presentation;
 ///
 /// A desktop run renders the scene into a viewport the size of a headset's display and shows it
 /// in a window, with nothing pacing the loop, so a frame's interval is what the frame costs. A
-/// headset run renders the same scene through OpenXR in the root viewport.
+/// headset run renders the same scene through OpenXR in the root viewport, which presents to the
+/// compositor alone, and takes its shots from a mono witness of the same scene.
 /// </summary>
 public partial class HearthSpike : Node
 {
@@ -55,6 +56,20 @@ public partial class HearthSpike : Node
 
     /// <summary>Where the scene's nodes live: under the rendering viewport.</summary>
     private Node3D _scene = null!;
+
+    /// <summary>
+    /// A headset run's witness. The root viewport renders into the compositor's swapchains for the
+    /// headset and presents nothing to the window, so a headset run cannot be read back from its
+    /// own viewport. This mono viewport shares the root's world and, when asked, draws the same
+    /// nodes from the standing pose into a shot. It draws nothing else, so it costs the measurement nothing.
+    /// </summary>
+    private SubViewport? _witness;
+
+    /// <summary>Shots asked of the witness, drawn by this frame's render and read from its texture by the next.</summary>
+    private readonly List<string> _drawnShots = [];
+
+    /// <summary>Set once the last shot has been drawn: the run stays for the frame that reads it, then closes.</summary>
+    private bool _ending;
 
     private Skeleton3D? _probe;
 
@@ -108,6 +123,7 @@ public partial class HearthSpike : Node
             _view = GetViewport();
             _scene = new Node3D { Name = "Scene" };
             AddChild(_scene);
+            AddWitness();
         }
         else
         {
@@ -211,6 +227,15 @@ public partial class HearthSpike : Node
         }
 
         var start = Stopwatch.GetTimestamp();
+
+        // What the witness drew last frame is on its texture now.
+        ReadWitnessShots();
+        if (_ending)
+        {
+            Finish(start);
+            return;
+        }
+
         var interval = _lastFrameStart == 0 ? 0 : Milliseconds(start - _lastFrameStart);
         if (_firstFrameStart == 0)
         {
@@ -285,16 +310,29 @@ public partial class HearthSpike : Node
                 }
             }
 
-            _log.Notes["node_pose_changes"] = _nodePoseChanges;
-            _log.Notes["tracked_pose_replaced"] = _trackedPoseReplaced;
-            _log.Notes["skeleton_version_first_frame"] = _version ?? 0;
-            _log.Notes["skeleton_version_last_frame"] = _probe?.GetVersion() ?? 0;
-            _log.Notes["pose_probe"] = $"left upper leg of avatar 0, bone {ProbeBone}";
-            var summary = _log.Summary(_feed.Time, Milliseconds(start - _firstFrameStart) / 1000);
-            _log.Dispose();
-            GD.Print($"HEARTH_SPIKE summary {summary}");
-            GetTree().Quit();
+            // A witness shot is drawn by this frame and read by the next.
+            if (_drawnShots.Count > 0)
+            {
+                _ending = true;
+                return;
+            }
+
+            Finish(start);
         }
+    }
+
+    /// <summary>Writes the run's summary and closes, once its last measured frame is logged and its last shot is saved.</summary>
+    private void Finish(long start)
+    {
+        _log.Notes["node_pose_changes"] = _nodePoseChanges;
+        _log.Notes["tracked_pose_replaced"] = _trackedPoseReplaced;
+        _log.Notes["skeleton_version_first_frame"] = _version ?? 0;
+        _log.Notes["skeleton_version_last_frame"] = _probe?.GetVersion() ?? 0;
+        _log.Notes["pose_probe"] = $"left upper leg of avatar 0, bone {ProbeBone}";
+        var summary = _log.Summary(_feed.Time, Milliseconds(start - _firstFrameStart) / 1000);
+        _log.Dispose();
+        GD.Print($"HEARTH_SPIKE summary {summary}");
+        GetTree().Quit();
     }
 
     /// <summary>Reads one packet. The codec is the same one that wrote it, as it will be in a real client.</summary>
@@ -476,6 +514,10 @@ public partial class HearthSpike : Node
         _xr = openxr;
         GetViewport().UseXR = true;
 
+        // The window would keep the first frame it drew and never change it: in XR mode the engine
+        // presents to the compositor alone. Out of the way, so that a frozen picture misleads nobody.
+        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Minimized);
+
         // The headset's own camera, under its origin at the floor point where a person would stand.
         var origin = new XROrigin3D { Name = "Headset" };
         _xrCamera = new XRCamera3D { Name = "Eyes", Near = 0.05f, Current = true };
@@ -513,11 +555,21 @@ public partial class HearthSpike : Node
         GetTree().Quit(1);
     }
 
-    /// <summary>Writes what the viewport last drew, so a run can be looked at as well as timed.</summary>
+    /// <summary>
+    /// Writes what the viewport last drew, so a run can be looked at as well as timed. A headset
+    /// run asks its witness to draw for the shot, and the next frame reads it off the texture.
+    /// </summary>
     private void SaveShot(string path)
     {
         if (DisplayServer.GetName() == "headless")
         {
+            return;
+        }
+
+        if (_witness is not null)
+        {
+            _drawnShots.Add(path);
+            DrawWitness();
             return;
         }
 
@@ -526,6 +578,48 @@ public partial class HearthSpike : Node
         {
             GD.PushError($"Could not save the shot to {path}: {error}");
         }
+    }
+
+    private void DrawWitness()
+    {
+        _witness!.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+    }
+
+    /// <summary>
+    /// Saves the shots the witness drew last frame. Reading a texture back stalls the loop for a
+    /// fifth of a second, so a shot is never asked for inside a measured window.
+    /// </summary>
+    private void ReadWitnessShots()
+    {
+        foreach (var path in _drawnShots)
+        {
+            var error = _witness!.GetTexture().GetImage().SavePng(path);
+            if (error != Error.Ok)
+            {
+                GD.PushError($"Could not save the shot to {path}: {error}");
+            }
+        }
+
+        _drawnShots.Clear();
+    }
+
+    /// <summary>
+    /// The witness of a headset run: a mono viewport that shares the root's world, so it draws the
+    /// nodes the headset draws. It renders for a shot and at no other time.
+    /// </summary>
+    private void AddWitness()
+    {
+        _witness = new SubViewport
+        {
+            Name = "Witness",
+            Size = new Vector2I(672, 746),
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
+
+            // A witness of motion, not of quality: no MSAA, and a ninth of an eye's pixels.
+            Msaa3D = Viewport.Msaa.Disabled,
+        };
+        AddChild(_witness);
+        _witness.AddChild(new Camera3D { Name = "Eyes", Near = 0.05f, Transform = Standing, Fov = 100f, Current = true });
     }
 
     private static double Milliseconds(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
