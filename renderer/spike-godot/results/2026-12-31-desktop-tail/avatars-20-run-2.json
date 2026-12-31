@@ -1,0 +1,90 @@
+{
+  "frames": 5317,
+  "frames_before_measurement": 2565,
+  "measured_frames": 2752,
+  "refresh_hz": 0,
+  "measured_seconds": 15.00587789999996,
+  "late_frame_after_ms": 1.7976931348623157e+308,
+  "animated_seconds": 29.634342193603516,
+  "wall_seconds": 30.0025284,
+  "late_frames": 0,
+  "interval_ms": {
+    "p50": 5.2836,
+    "p95": 6.2664,
+    "p99": 7.0106,
+    "max": 8.5303
+  },
+  "gpu_ms": {
+    "p50": 4.414000034332275,
+    "p95": 5.159999847412109,
+    "p99": 5.686999797821045,
+    "max": 6.135000228881836
+  },
+  "build_ms": {
+    "p50": 0.4648,
+    "p95": 0.8502,
+    "p99": 1.0268,
+    "max": 2.0477
+  },
+  "encode_ms": {
+    "p50": 0.3183,
+    "p95": 0.5341,
+    "p99": 0.6645,
+    "max": 1.0212
+  },
+  "decode_ms": {
+    "p50": 0.4256,
+    "p95": 0.6948,
+    "p99": 1.3114,
+    "max": 2.3175
+  },
+  "apply_ms": {
+    "p50": 0.3438,
+    "p95": 0.6157,
+    "p99": 0.7377,
+    "max": 0.8897
+  },
+  "draw_calls": 115,
+  "primitives": 2460770,
+  "alloc_kb_per_frame": 348.91828386173694,
+  "collections": {
+    "gen0": 118,
+    "gen1": 1,
+    "gen2": 0
+  },
+  "interval_ms_by_collections": {
+    "none": {
+      "p50": 5.288,
+      "p95": 6.2664,
+      "p99": 6.9668,
+      "max": 8.3457,
+      "frames": 2634
+    },
+    "gen0": {
+      "p50": 5.2391,
+      "p95": 6.3487,
+      "p99": 7.1616,
+      "max": 8.5303,
+      "frames": 117
+    },
+    "gen1": {
+      "p50": 5.1856,
+      "p95": 5.1856,
+      "p99": 5.1856,
+      "max": 5.1856,
+      "frames": 1
+    },
+    "gen2": null
+  },
+  "node_pose_changes": 5317,
+  "tracked_pose_replaced": 0,
+  "skeleton_version_first_frame": 56,
+  "skeleton_version_last_frame": 56,
+  "pose_probe": "left upper leg of avatar 0, bone 28",
+  "cpu_clock": {
+    "warmup_min_mhz": 1595,
+    "min_mhz": 1665,
+    "p50_mhz": 2109,
+    "max_mhz": 2644
+  }
+}

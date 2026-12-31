@@ -8,7 +8,9 @@ updated: 2026-12-29
 
 # ADR 0001: Kernel first, renderer pluggable
 
-**Status.** Proposed. Confirmed at gate G1 after the month-one renderer spike.
+**Status.** Proposed. Confirmed at gate G1 after the month-one renderer spike. The spike has been run
+and its numbers are in the [results](../05-product/09-renderer-spike-results.md); the gate's decision is
+still to be made against them.
 
 ## Context
 

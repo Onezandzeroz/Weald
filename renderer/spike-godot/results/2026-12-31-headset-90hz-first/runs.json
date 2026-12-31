@@ -1,0 +1,398 @@
+[
+  {
+    "avatars": 20,
+    "run": 1,
+    "setup": "HEARTH_SPIKE setup: avatars=20 bones=55 poses=1100 draws=23 lights=1 packet_bytes=55125 avatar_triangles=24606 avatar_vertices=13090 surface_format=FormatBlendShapeMask, FormatBones, FormatWeights, FormatIndex segments=28 msaa=4 xr=OpenXR pinned=True eye=2016x2240 ",
+    "summary": {
+      "frames": 3113,
+      "frames_before_measurement": 1312,
+      "measured_frames": 1801,
+      "refresh_hz": 90,
+      "measured_seconds": 20.00998100000001,
+      "late_frame_after_ms": 16.666666666666664,
+      "animated_seconds": 35.10960388183594,
+      "wall_seconds": 35.0001811,
+      "late_frames": 0,
+      "interval_ms": {
+        "p50": 11.1145,
+        "p95": 11.2865,
+        "p99": 11.4868,
+        "max": 11.8063
+      },
+      "gpu_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "build_ms": {
+        "p50": 0.2723,
+        "p95": 0.4312,
+        "p99": 0.5644,
+        "max": 0.9248
+      },
+      "encode_ms": {
+        "p50": 0.1869,
+        "p95": 0.2499,
+        "p99": 0.3166,
+        "max": 0.465
+      },
+      "decode_ms": {
+        "p50": 0.2439,
+        "p95": 0.3234,
+        "p99": 0.7019,
+        "max": 1.0195
+      },
+      "apply_ms": {
+        "p50": 0.205,
+        "p95": 0.3367,
+        "p99": 0.4165,
+        "max": 0.5984
+      },
+      "draw_calls": 112,
+      "primitives": 2436150,
+      "node_pose_changes": 3113,
+      "tracked_pose_replaced": 3113,
+      "skeleton_version_first_frame": 56,
+      "skeleton_version_last_frame": 56,
+      "pose_probe": "left upper leg of avatar 0, bone 28",
+      "cpu_clock": {
+        "warmup_min_mhz": 3294,
+        "min_mhz": 0,
+        "p50_mhz": 0,
+        "max_mhz": 0
+      },
+      "eye": "2016x2240"
+    }
+  },
+  {
+    "avatars": 20,
+    "run": 2,
+    "setup": "HEARTH_SPIKE setup: avatars=20 bones=55 poses=1100 draws=23 lights=1 packet_bytes=55125 avatar_triangles=24606 avatar_vertices=13090 surface_format=FormatBlendShapeMask, FormatBones, FormatWeights, FormatIndex segments=28 msaa=4 xr=OpenXR pinned=True eye=2016x2240 ",
+    "summary": {
+      "frames": 3140,
+      "frames_before_measurement": 1339,
+      "measured_frames": 1801,
+      "refresh_hz": 90,
+      "measured_seconds": 20.010663399999995,
+      "late_frame_after_ms": 16.666666666666664,
+      "animated_seconds": 35.12596130371094,
+      "wall_seconds": 35.0016218,
+      "late_frames": 0,
+      "interval_ms": {
+        "p50": 11.1115,
+        "p95": 11.3134,
+        "p99": 11.5365,
+        "max": 12.2
+      },
+      "gpu_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "build_ms": {
+        "p50": 0.2583,
+        "p95": 0.3755,
+        "p99": 0.5041,
+        "max": 0.733
+      },
+      "encode_ms": {
+        "p50": 0.1771,
+        "p95": 0.2142,
+        "p99": 0.273,
+        "max": 0.3695
+      },
+      "decode_ms": {
+        "p50": 0.2672,
+        "p95": 0.3327,
+        "p99": 0.6892,
+        "max": 0.8502
+      },
+      "apply_ms": {
+        "p50": 0.1823,
+        "p95": 0.284,
+        "p99": 0.3637,
+        "max": 0.5458
+      },
+      "draw_calls": 112,
+      "primitives": 2436150,
+      "node_pose_changes": 3140,
+      "tracked_pose_replaced": 3140,
+      "skeleton_version_first_frame": 56,
+      "skeleton_version_last_frame": 56,
+      "pose_probe": "left upper leg of avatar 0, bone 28",
+      "cpu_clock": {
+        "warmup_min_mhz": 3079,
+        "min_mhz": 3320,
+        "p50_mhz": 3505,
+        "max_mhz": 3702
+      },
+      "eye": "2016x2240"
+    }
+  },
+  {
+    "avatars": 20,
+    "run": 3,
+    "setup": "HEARTH_SPIKE setup: avatars=20 bones=55 poses=1100 draws=23 lights=1 packet_bytes=55125 avatar_triangles=24606 avatar_vertices=13090 surface_format=FormatBlendShapeMask, FormatBones, FormatWeights, FormatIndex segments=28 msaa=4 xr=OpenXR pinned=True eye=2016x2240 ",
+    "summary": {
+      "frames": 3140,
+      "frames_before_measurement": 1339,
+      "measured_frames": 1801,
+      "refresh_hz": 90,
+      "measured_seconds": 20.01034359999998,
+      "late_frame_after_ms": 16.666666666666664,
+      "animated_seconds": 35.130252838134766,
+      "wall_seconds": 35.0020974,
+      "late_frames": 0,
+      "interval_ms": {
+        "p50": 11.1126,
+        "p95": 11.2792,
+        "p99": 11.4892,
+        "max": 12.0842
+      },
+      "gpu_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "build_ms": {
+        "p50": 0.2653,
+        "p95": 0.4312,
+        "p99": 0.5705,
+        "max": 1.2309
+      },
+      "encode_ms": {
+        "p50": 0.1823,
+        "p95": 0.2557,
+        "p99": 0.319,
+        "max": 0.4427
+      },
+      "decode_ms": {
+        "p50": 0.2365,
+        "p95": 0.3385,
+        "p99": 0.644,
+        "max": 1.0465
+      },
+      "apply_ms": {
+        "p50": 0.1896,
+        "p95": 0.2994,
+        "p99": 0.3859,
+        "max": 0.5248
+      },
+      "draw_calls": 112,
+      "primitives": 2436150,
+      "node_pose_changes": 3140,
+      "tracked_pose_replaced": 3140,
+      "skeleton_version_first_frame": 56,
+      "skeleton_version_last_frame": 56,
+      "pose_probe": "left upper leg of avatar 0, bone 28",
+      "cpu_clock": {
+        "warmup_min_mhz": 2972,
+        "min_mhz": 2863,
+        "p50_mhz": 3483,
+        "max_mhz": 3603
+      },
+      "eye": "2016x2240"
+    }
+  },
+  {
+    "avatars": 50,
+    "run": 1,
+    "setup": "HEARTH_SPIKE setup: avatars=50 bones=55 poses=2750 draws=53 lights=1 packet_bytes=137235 avatar_triangles=24606 avatar_vertices=13090 surface_format=FormatBlendShapeMask, FormatBones, FormatWeights, FormatIndex segments=28 msaa=4 xr=OpenXR pinned=True eye=2016x2240 ",
+    "summary": {
+      "frames": 3139,
+      "frames_before_measurement": 1338,
+      "measured_frames": 1801,
+      "refresh_hz": 90,
+      "measured_seconds": 20.009803499999993,
+      "late_frame_after_ms": 16.666666666666664,
+      "animated_seconds": 35.1213264465332,
+      "wall_seconds": 35.0061427,
+      "late_frames": 0,
+      "interval_ms": {
+        "p50": 11.1123,
+        "p95": 11.2514,
+        "p99": 11.3301,
+        "max": 11.7325
+      },
+      "gpu_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "build_ms": {
+        "p50": 0.5675,
+        "p95": 0.812,
+        "p99": 1.0064,
+        "max": 1.4409
+      },
+      "encode_ms": {
+        "p50": 0.4429,
+        "p95": 0.5405,
+        "p99": 0.6059,
+        "max": 0.716
+      },
+      "decode_ms": {
+        "p50": 0.5992,
+        "p95": 0.9367,
+        "p99": 1.3304,
+        "max": 1.9415
+      },
+      "apply_ms": {
+        "p50": 0.4317,
+        "p95": 0.5778,
+        "p99": 0.7057,
+        "max": 0.9472
+      },
+      "draw_calls": 262,
+      "primitives": 6127050,
+      "node_pose_changes": 3139,
+      "tracked_pose_replaced": 3139,
+      "skeleton_version_first_frame": 56,
+      "skeleton_version_last_frame": 56,
+      "pose_probe": "left upper leg of avatar 0, bone 28",
+      "cpu_clock": {
+        "warmup_min_mhz": 2721,
+        "min_mhz": 3172,
+        "p50_mhz": 3505,
+        "max_mhz": 3643
+      },
+      "eye": "2016x2240"
+    }
+  },
+  {
+    "avatars": 50,
+    "run": 2,
+    "setup": "HEARTH_SPIKE setup: avatars=50 bones=55 poses=2750 draws=53 lights=1 packet_bytes=137235 avatar_triangles=24606 avatar_vertices=13090 surface_format=FormatBlendShapeMask, FormatBones, FormatWeights, FormatIndex segments=28 msaa=4 xr=OpenXR pinned=True eye=2016x2240 ",
+    "summary": {
+      "frames": 3140,
+      "frames_before_measurement": 1339,
+      "measured_frames": 1801,
+      "refresh_hz": 90,
+      "measured_seconds": 20.010353800000036,
+      "late_frame_after_ms": 16.666666666666664,
+      "animated_seconds": 35.12801742553711,
+      "wall_seconds": 35.0101059,
+      "late_frames": 0,
+      "interval_ms": {
+        "p50": 11.112,
+        "p95": 11.2755,
+        "p99": 11.4024,
+        "max": 11.6662
+      },
+      "gpu_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "build_ms": {
+        "p50": 0.5871,
+        "p95": 0.8163,
+        "p99": 1.0479,
+        "max": 1.2442
+      },
+      "encode_ms": {
+        "p50": 0.4388,
+        "p95": 0.518,
+        "p99": 0.6152,
+        "max": 0.8032
+      },
+      "decode_ms": {
+        "p50": 0.5957,
+        "p95": 0.9183,
+        "p99": 1.3332,
+        "max": 2.1166
+      },
+      "apply_ms": {
+        "p50": 0.433,
+        "p95": 0.592,
+        "p99": 0.7158,
+        "max": 0.9113
+      },
+      "draw_calls": 262,
+      "primitives": 6127050,
+      "node_pose_changes": 3140,
+      "tracked_pose_replaced": 3140,
+      "skeleton_version_first_frame": 56,
+      "skeleton_version_last_frame": 56,
+      "pose_probe": "left upper leg of avatar 0, bone 28",
+      "cpu_clock": {
+        "warmup_min_mhz": 3106,
+        "min_mhz": 3277,
+        "p50_mhz": 3519,
+        "max_mhz": 3667
+      },
+      "eye": "2016x2240"
+    }
+  },
+  {
+    "avatars": 50,
+    "run": 3,
+    "setup": "HEARTH_SPIKE setup: avatars=50 bones=55 poses=2750 draws=53 lights=1 packet_bytes=137235 avatar_triangles=24606 avatar_vertices=13090 surface_format=FormatBlendShapeMask, FormatBones, FormatWeights, FormatIndex segments=28 msaa=4 xr=OpenXR pinned=True eye=2016x2240 ",
+    "summary": {
+      "frames": 3139,
+      "frames_before_measurement": 1338,
+      "measured_frames": 1801,
+      "refresh_hz": 90,
+      "measured_seconds": 20.01856440000003,
+      "late_frame_after_ms": 16.666666666666664,
+      "animated_seconds": 35.129268646240234,
+      "wall_seconds": 35.0074919,
+      "late_frames": 1,
+      "interval_ms": {
+        "p50": 11.1129,
+        "p95": 11.2867,
+        "p99": 11.4075,
+        "max": 29.8711
+      },
+      "gpu_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "build_ms": {
+        "p50": 0.5622,
+        "p95": 0.8096,
+        "p99": 1.0143,
+        "max": 1.5398
+      },
+      "encode_ms": {
+        "p50": 0.4402,
+        "p95": 0.5364,
+        "p99": 0.617,
+        "max": 0.7005
+      },
+      "decode_ms": {
+        "p50": 0.5815,
+        "p95": 0.8306,
+        "p99": 1.3477,
+        "max": 1.7186
+      },
+      "apply_ms": {
+        "p50": 0.4106,
+        "p95": 0.57,
+        "p99": 0.7036,
+        "max": 0.8811
+      },
+      "draw_calls": 262,
+      "primitives": 6127050,
+      "node_pose_changes": 3139,
+      "tracked_pose_replaced": 3139,
+      "skeleton_version_first_frame": 56,
+      "skeleton_version_last_frame": 56,
+      "pose_probe": "left upper leg of avatar 0, bone 28",
+      "cpu_clock": {
+        "warmup_min_mhz": 3125,
+        "min_mhz": 3070,
+        "p50_mhz": 3470,
+        "max_mhz": 3751
+      },
+      "eye": "2016x2240"
+    }
+  }
+]

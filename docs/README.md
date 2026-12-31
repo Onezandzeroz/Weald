@@ -98,7 +98,7 @@ Start with the [executive brief](00-executive/01-executive-brief.md). It tells t
 | [Phase 0 log](05-product/06-phase-0-log.md) | Every Phase 0 row with its status, what verifies it, what blocks it and on what; the bugs the tests found; decisions taken |
 | [Chisel spike results](05-product/07-chisel-spike-results.md) | The modelling engine driven from a worker process, SHA-256 verified first, timed on this machine |
 | [Renderer spike: measurement protocol](05-product/08-renderer-spike-protocol.md) | The scene, the definitions, the procedure and the pass rule for gate G1, fixed before any run was recorded |
-| [Renderer spike: results](05-product/09-renderer-spike-results.md) | The gate's desktop half: 50 skinned avatars at frame p99 8.31 ms mono; and a headset run on the Index: 20 avatars hold at 120 Hz, 50 sits on the edge at SteamVR's defaults, the reference setting not yet run |
+| [Renderer spike: results](05-product/09-renderer-spike-results.md) | The gate at the reference setting: at 20 avatars both halves pass with margin; at 50 the worst run misses on both, by two percent on the desktop and by a third of a second on the headset. What a frame costs, where the tail comes from, and the decision as it stands |
 
 ### 06 Decision records
 

@@ -1,0 +1,60 @@
+{
+  "frames": 4275,
+  "frames_before_measurement": 2046,
+  "measured_frames": 2229,
+  "refresh_hz": 0,
+  "measured_seconds": 15.0091721,
+  "late_frame_after_ms": 1.7976931348623157e+308,
+  "animated_seconds": 29.738492965698242,
+  "wall_seconds": 30.0066763,
+  "late_frames": 0,
+  "interval_ms": {
+    "p50": 6.5815,
+    "p95": 7.6092,
+    "p99": 9.6179,
+    "max": 13.0342
+  },
+  "gpu_ms": {
+    "p50": 5.614999771118164,
+    "p95": 6.644000053405762,
+    "p99": 7.09499979019165,
+    "max": 7.942999839782715
+  },
+  "build_ms": {
+    "p50": 0.7836,
+    "p95": 1.1958,
+    "p99": 1.5564,
+    "max": 3.8143
+  },
+  "encode_ms": {
+    "p50": 0.6006,
+    "p95": 0.8378,
+    "p99": 1.0693,
+    "max": 1.4705
+  },
+  "decode_ms": {
+    "p50": 0.8468,
+    "p95": 1.4965,
+    "p99": 1.9591,
+    "max": 3.1368
+  },
+  "apply_ms": {
+    "p50": 0.615,
+    "p95": 0.8101,
+    "p99": 1.0304,
+    "max": 1.308
+  },
+  "draw_calls": 265,
+  "primitives": 6151670,
+  "node_pose_changes": 4275,
+  "tracked_pose_replaced": 0,
+  "skeleton_version_first_frame": 56,
+  "skeleton_version_last_frame": 56,
+  "pose_probe": "left upper leg of avatar 0, bone 28",
+  "cpu_clock": {
+    "warmup_min_mhz": 1931,
+    "min_mhz": 2066,
+    "p50_mhz": 2603,
+    "max_mhz": 3156
+  }
+}

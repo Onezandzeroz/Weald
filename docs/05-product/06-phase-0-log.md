@@ -23,7 +23,7 @@ by decision; what it needs is named for when it resumes), **not started**.
 |---|---|---|---|
 | Measurement week | **blocked** | Nothing yet. I write the protocol. | Needs a person with Resonite. Its purpose is to learn what to beat, not to prove a claim: the 10x is a standard the work is held to. |
 | Specifications v0 | **done** | Five specs under `specs/`: entity-schema (meta-schema, 17 vectors), presentation (layout, 5 golden-byte vectors), threshold (wire contract), replication (wire contract, envelope, event encoding), kindling (EBNF, printer rules, 8 vectors). | 9 + 8 + 4 + 9 vector and contract tests read the vectors, so spec and code cannot drift. |
-| Renderer spike | **in progress** | [The protocol](08-renderer-spike-protocol.md) (v1.2) and [the results](09-renderer-spike-results.md). Godot 4.8 .NET draws 50 skinned, animated avatars from packets the kernel builds and the real codec encodes and decodes every frame. Desktop, sustained clock, worst of three runs: frame p99 8.31 ms at 50 avatars and 4.57 ms at 20, zero late frames. Headset, Index on SteamVR at its defaults of 120 Hz and 2016 by 2240 per eye, a harder setting than the reference one: 20 avatars hold 120 Hz with zero late frames in three runs of 20 seconds; 50 drops frames in bursts, 23 in the worst run. The renderer-agnostic contract costs 46 µs per avatar per frame here. | **Open at 50 on the headset:** the reference setting, 90 Hz at 100 percent, has not been run; it needs two SteamVR settings and four minutes. The Unity comparison runs only if that run misses. The charter's "reference PC" is undefined; that is an open decision before the gate can close. |
+| Renderer spike | **measured; decision pending** | [The protocol](08-renderer-spike-protocol.md) (v1.3) and [the results](09-renderer-spike-results.md). Godot 4.8 .NET draws 50 skinned, animated avatars from packets the kernel builds and the real codec encodes and decodes every frame, at the reference setting: 90 Hz, 2016 by 2240 per eye, 4032 by 2240 on the desktop. At 20 avatars, the charter's count, both halves pass with margin: desktop frame p99 7.89 ms, and 43,216 frames on the Index without a late one. At 50, the roadmap's count, the worst run misses on both halves: desktop p99 11.33 ms, two percent over; 24 late frames in one headset run of three. The contract boundary costs 39 to 56 µs per avatar per frame, and the frame log clears it of the tail. | **The gate's decision is the user's**: close G1 with Godot and carry the 50-avatar miss into Phase 1, or run the Unity comparison first, as the roadmap's letter says. Open with it: the charter's "reference PC", and a long stall at 50 that is not yet attributed. |
 | Kernel skeleton | **done** | Entity tree, components, relations with the three on-removed rules, opinion layers, the one front door, permissions across four sources, the chronicle with replay, canonical form and content hash, the signals-first reactive core with the 60 Hz five-phase tick loop, records and stores, the packet builder, the headless host. `dotnet test` is green headless with no renderer. | 114 kernel tests; charter commitments 3, 4, 5, 6, 7, 9 and replay are tests; architecture rules are checked against compiled metadata. |
 | Voice spike | **deferred** | Nothing. | By decision: speech-to-text is not needed now; API keys come later. |
 | Proof of process study | **not started** | The questions are listed in the research. | Needs a researcher and provider contacts. |
@@ -114,15 +114,17 @@ Also 2026-12-29.
 
 ## The gate
 
-**Gate G1** (the renderer decision, end of week 4) is **open**. Its desktop half holds on this
-laptop: Godot 4.8 draws 50 skinned avatars at the headset's pixel count with frame p99 at 8.31 ms
-and no late frames, from packets across the frozen contract. Its headset half is half settled
-([results](09-renderer-spike-results.md)): on the Index, 20 avatars, the charter's count, hold
-120 Hz with no late frame at SteamVR's defaults, which are harder than the reference setting; 50
-avatars, the roadmap's count, drop frames in bursts at those defaults, and the reference setting
-of 90 Hz at 100 percent has not been run. That run is the next step. Three things must be settled
-before the gate can close: the reference-setting run at 50; the charter's "reference PC", which
-is undefined; and the Unity comparison, which runs only if the reference run misses.
+**Gate G1** (the renderer decision, end of week 4) is **measured, and waiting on its decision**.
+Both halves were recorded at the reference setting, 90 Hz at 100 percent
+([results](09-renderer-spike-results.md)). At 20 avatars, the charter's count, Godot passes with
+margin on both: frame p99 7.89 ms on the desktop, and no late frame in 43,216 on the Index. At 50
+avatars, the roadmap's count, the worst of three runs misses on both: p99 11.33 ms on the desktop,
+two percent over, and 24 late frames in one headset run, a third of a second at half rate. Two runs
+in three pass on each half. The protocol's rule, zero late frames in the worst of three, says miss,
+and so does the roadmap's percentile rule in that run. What the decision turns on is whether that
+miss sends the spike to the Unity comparison, as the roadmap's letter says, or whether Godot is
+kept and the miss carried into Phase 1 with a budget rule, the stall's attribution and the
+charter's "reference PC", which is still undefined. That is the user's call.
 
 ## Environment note
 
