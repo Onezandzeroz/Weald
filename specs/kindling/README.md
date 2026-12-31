@@ -2,7 +2,7 @@
 
 Status: **draft until gate G2**, when it freezes with Protocol v1. Version 0 was normative for
 Phase 0 and settled the structure subset; version 1 adds what Phase 0 kept as text: expressions,
-statements, tests and the type rules. The design reasoning is in
+statements, tests, the type rules and context values. The design reasoning is in
 [`docs/03-architecture/03-behaviour-system.md`](../../docs/03-architecture/03-behaviour-system.md)
 and decision [0004](../../docs/06-decisions/0004-behaviours-as-typed-ports-with-text-duality.md);
 this document is the grammar.
@@ -22,10 +22,10 @@ drift from the others. The graph is generated from the model, never the other wa
 
   | Group | Words |
   |---|---|
-  | Declarations | `ember pack param input output event state signal drive on fun test shape needs implements sync` |
+  | Declarations | `ember pack param input output provide event state signal drive on fun test shape needs implements sync` |
   | Tests | `when given expect` |
   | Expressions | `true false none and or not if then else use` |
-  | Statements | `while foreach in break continue try recover return` |
+  | Statements | `while foreach in break continue try recover return var` |
 
 - Literals: integers `42`, floats `0.6`, `1e-3`; `true false none`; strings `"..."` with `\"`,
   `\\`, `\n` and `\t`; durations `0.6 s`, `120 ms`; angles `95 deg`, `1.5 rad`; colours `#rrggbb`
@@ -44,7 +44,7 @@ file        = pack , { ember } ;
 pack        = "pack" , packName , "{" , "}" ;             (* a name; members come with Prototypes *)
 ember       = "ember" , TypeName , "{" , { declaration } , "}" ;
 
-declaration = needs | implements | param | input | output | event
+declaration = needs | implements | param | input | output | provide | event
             | state | signal | drive | handler | fun | test | shape ;
 
 needs       = "needs" , "[" , [ callName , { "," , callName } ] , "]" ;
@@ -52,6 +52,7 @@ implements  = "implements" , ifaceName , { "," , ifaceName } ;
 param       = "param" , ident , ":" , type , [ "=" , expression ] ;
 input       = "input" , ident , ":" , type , [ "=" , expression ] ;
 output      = "output" , ident , ":" , type , [ "=" , expression ] ;
+provide     = "provide" , contextName , ":" , type , "=" , expression ;
 event       = "event" , ident , [ "(" , [ ident , ":" , type , { "," , ident , ":" , type } ] , ")" ] ;
 state       = "state" , ident , ":" , type , [ "(" , "sync" , ":" , syncClass , ")" ] , [ "=" , expression ] ;
 signal      = "signal" , ident , ":" , type , "=" , expression ;
@@ -65,6 +66,7 @@ type        = TypeName , { "." , TypeName } ;              (* from the type cata
 syncClass   = "local" | "owner" | "keeper" | "stream" ;
 propertyPath = ident , "." , ident , { "." , ident } ;     (* Component.field, or entity.field *)
 sourceEvent = ( TypeName , "." ) , ident ;                 (* Knock.pressed, or a local event *)
+contextName = ident , { "." , ident } ;                     (* dotted lowerCamel: outfit.accent, world.rules.maxSpeed *)
 
 (* Expressions, loosest binding first. *)
 expression  = conditional ;
@@ -77,7 +79,7 @@ sum         = product , { ( "+" | "-" ) , product } ;
 product     = unary , { ( "*" | "/" | "%" ) , unary } ;
 unary       = "-" , unary | postfix ;
 postfix     = primary , { "." , ident , [ "(" , [ arguments ] , ")" ] } ;   (* x.y and x.y(z) *)
-primary     = literal | "none" | "use" , ident
+primary     = literal | "none" | "use" , contextName
             | ident , [ "(" , [ arguments ] , ")" ]                       (* a name, a function, an event *)
             | TypeName , "." , ident , [ "(" , [ arguments ] , ")" ]       (* Component.field, Type.event *)
             | "(" , expression , ")" ;
@@ -103,7 +105,7 @@ call        = ( ident | propertyPath ) , "(" , [ arguments ] , ")" ;
 lvalue      = ident | propertyPath ;                        (* state, an output, a local, or status *)
 
 (* Tests. *)
-given       = "given" , ident , "=" , expression , { "," , ident , "=" , expression } ;
+given       = "given" , contextName , "=" , expression , { "," , contextName , "=" , expression } ;   (* a param, input or state by name; a context value by a dotted name *)
 when        = "when"  , call ;                              (* an event with arguments, a function, or advance(duration) *)
 expect      = "expect" , expression , { "," , expression } ; (* an expression, or an event that must have been emitted *)
 ```
@@ -115,6 +117,7 @@ expect      = "expect" , expression , { "," , expression } ; (* an expression, o
 | `param` | A field with `replication: lww`, settable per instance. The default is the expression. |
 | `input` | A field bound by the parent. |
 | `output` | A field the Ember writes. |
+| `provide` | A context value the Ember gives to what hangs under its entity. Derived like an output, posted to the entity whenever it changes. |
 | `event` | An event port with the named parameters. |
 | `state` | A field with the sync class as its replication policy: `local` none, `owner` lww, `keeper` keeper, `stream` stream. Default `local`. |
 | `signal` | Derived. Not stored, not replicated. A node in the reactive graph. |
@@ -136,6 +139,23 @@ the kernel's catalogue such as `create.promote`. An engine call is met unless th
 it; a scope is met when the resident attaching the Ember holds it. An Ember with an unmet need
 attaches dormant, with the typed error `PermissionDenied` on record and in the chronicle, and
 nothing in it runs until the need is met.
+
+A **context value** is typed data an entity gives to what hangs under it. `provide outfit.accent:
+Color = #2a4d69` declares one: it is derived like an output and lands on the Ember's own entity
+through the front door whenever it changes. `use outfit.accent` reads one from the nearest entity
+above the Ember's own that provides the name, itself first. A use names no type of its own: it
+takes the type of the place it is written, `signal accent: Color = use outfit.accent`, the way a
+function's parameter takes the type of its first use. A use is one graph edge: a change in the
+provider's context re-evaluates what reads it once, and an idle tick costs nothing. When a
+provider appears, moves or disappears, the binding settles in the tick the change lands. A use
+with no provider is the typed error `ContextMissing` (`context.missing`): what reads it waits,
+the error is on the Ember's dormant list and in the chronicle, and a body that reads it raises
+the same error, which a `recover` catches. A provider that gives another type than the Ember
+reads it at is `ValidationFailed`, naming both. An entity whose `contextClosed` field is true is
+a **closed scope**: the walk ends after its own values, so it hides what is above it from
+everything under it, and from itself. A default that reads a use is evaluated once, when the
+Ember attaches, and is left at zero when nothing provides the name then. The design is in
+[the values document](../../docs/03-architecture/12-values-bridges-and-extensions.md#context-values).
 
 ## Types with units
 
@@ -208,8 +228,7 @@ An event of a component is lowerCamelCase, as every port is: `Knock.pressed`, an
 `x.y` on a reference reads its field (`who.displayName`); `x.y` on a vector, quaternion or
 colour reads a component (`position.y`), and on an error reads its `code` or `message`.
 
-`use name` reads a context value provided by an ancestor (see
-[`docs/03-architecture/12-values-bridges-and-extensions.md`](../../docs/03-architecture/12-values-bridges-and-extensions.md)).
+`use name` reads a context value provided by an ancestor, as the declarations section describes.
 
 ## Built-ins
 
@@ -269,12 +288,25 @@ the line of each.
 12. Fuel is 10,000 instructions per Ember per tick, checked at every instruction. An Ember that
     spends it stops with `FuelExhausted`, which no recover block catches. Functions nest at most
     64 deep, and an Ember emits at most 64 events in a tick.
+13. A context name is dotted lowerCamel, such as `outfit.accent`. A `provide` or a `use` with
+    another name is an error at its span. A `provide` is typed like a declared value, may not be
+    `Raw`, and a name is provided once.
+14. A use is typed by the place it is written. A use read at two types is an error naming both,
+    and a use nothing types is an error at its span. A use of a name the Ember itself provides is
+    read at the type it provides it.
+15. A use with no provider is `ContextMissing`, a dormant dependency: what reads it does not run
+    and the rest of the Ember runs. It binds when a provider appears.
+16. Nothing runs on a value that is not there. A chunk that reads an unbound use, or a signal
+    whose last evaluation failed, fails with a typed error that carries the cause.
 
 ## Tests
 
 A `test` runs on a fresh instance of its Ember, with a world of its own:
 
-- `given` sets params, inputs and state by name. A value of a name that is not settable is an error.
+- `given` sets params, inputs and state by name. A value of a name that is not settable is an
+  error. A dotted name provides a context value on the Ember's entity, as an ancestor would:
+  `given outfit.accent = #ff0000`. It is read at the type the Ember uses it, and the bindings
+  settle at once.
 - `when` fires an event (`Knock.pressed(alice)`), calls a function, or advances virtual time
   (`advance(0.6 s)`). Events from sibling components are fired by their short name, and the
   Ember's own events are fired by name as a function call is, written with its parentheses:
@@ -292,8 +324,8 @@ runs the tests of a file headlessly.
 The printer emits the same bytes for the same model every time. A model is any parse result.
 
 - Indentation is two spaces. One declaration per line. No trailing spaces. One final newline.
-- Declarations come in this order: `needs`, `implements`, `param`, `input`, `output`, `event`,
-  `state`, `signal`, `drive`, `on`, `fun`, `test`, `shape`. Within a kind, source order.
+- Declarations come in this order: `needs`, `implements`, `param`, `input`, `output`, `provide`,
+  `event`, `state`, `signal`, `drive`, `on`, `fun`, `test`, `shape`. Within a kind, source order.
 - A blank line separates kinds. None within a kind.
 - Keywords are lowercase, followed by one space. `:` and `=` have one space on each side. A `,`
   is followed by one space and preceded by none.
@@ -329,6 +361,7 @@ the test suite.
 | `comments.kindling` | Comments as annotations, preserved through print. |
 | `expressions.kindling` | Every operator, literal and precedence rule. |
 | `statements.kindling` | Every statement form. |
+| `context.kindling` | `provide` declarations, a dotted `use` and a dotted `given`, with a test. |
 | `bad-duplicate.kindling` | A duplicate name: an error naming both lines. |
 | `bad-keyword.kindling` | A keyword used as a value name. |
 | `bad-drive.kindling` | A drive whose target is not a property path. |
@@ -339,9 +372,13 @@ equals the `model` member (or the error equals the `error` member).
 
 ## What is still open
 
-Collection types with declared merge semantics (lists, arrays, dictionaries and bags), context
-values (`provide`, `use` with `context.missing`), bindings between Embers, and a pack's members
-arrive in the rest of Phase 1. Each is added to this grammar without moving what is above.
+Collection types with declared merge semantics (lists, arrays, dictionaries and bags), bindings
+between Embers, and a pack's members arrive in the rest of Phase 1. Each is added to this grammar
+without moving what is above.
+
+A context name is a string, not yet a stable id. The default scopes `world`, `body` and
+`personal` are the first segment of a name and nothing more, and an entity cannot be reparented
+yet, so a use never moves for that reason.
 
 A handler whose sibling appears after the Ember attached stays dormant until the Ember attaches
 again. An unhandled error reaches the chronicle and the status, not yet its owner's feed.

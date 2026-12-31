@@ -1,7 +1,9 @@
+using Hearth.Kernel.Chronicles;
 using Hearth.Kernel.Errors;
 using Hearth.Kernel.Ids;
 using Hearth.Kernel.Model;
 using Hearth.Kernel.Reactive;
+using Hearth.Kernel.Schemas;
 using Hearth.Kernel.Values;
 using Hearth.Kernel.Vm;
 using Machine = Hearth.Kernel.Vm.Vm;
@@ -34,6 +36,21 @@ public sealed class EmberInstance : IEmberHost
     /// <summary>The variables a handler has written this tick. Until the next tick they show the written value, not the world's, so two handlers in one tick read each other's writes.</summary>
     private readonly bool[] _written;
 
+    /// <summary>Where each context value the Ember reads is bound, by the use's index in its frame: the entity that provides it, or empty while nothing does.</summary>
+    private readonly ElementId[] _providers;
+
+    /// <summary>The tagged form of each context value as last read from its provider, so a value is parsed only when it changed.</summary>
+    private readonly RawValue?[] _contextSeen;
+
+    /// <summary>Why a context value cannot be read, by the use's index: no provider, or one that gives it at another type. Nothing is held for a use that reads.</summary>
+    private readonly Dictionary<int, HearthError> _contextErrors = [];
+
+    /// <summary>True once the Ember's nodes are in the graph, from when a moved binding also moves its edges.</summary>
+    private bool _built;
+
+    /// <summary>True once every use has been bound once. The first binding reports what is missing, as a later move does.</summary>
+    private bool _settled;
+
     private readonly List<(int Port, Slot[] Arguments)> _emitted = [];
 
     private string? _lastFailure;
@@ -53,9 +70,14 @@ public sealed class EmberInstance : IEmberHost
         Site = new EmberSite(runtime.World, entity);
         _before = new Slot[program.Variables.Count];
         _written = new bool[program.Variables.Count];
+
+        // A context value the Ember reads sits in its frame after its variables.
+        var slots = program.Variables.Count + program.Uses.Count;
+        _providers = new ElementId[slots];
+        _contextSeen = new RawValue?[slots];
         Frame = new Frame
         {
-            Variables = new Slot[program.Variables.Count],
+            Variables = new Slot[slots],
             Nodes = new Slot[program.Delays.Count],
             Functions = program.Functions.Select(static f => f.Chunk).ToArray(),
             Host = this,
@@ -93,7 +115,9 @@ public sealed class EmberInstance : IEmberHost
     public SignalNode? Signal(string name) => _signals.GetValueOrDefault(name);
 
     /// <summary>Reads, drives and handlers that found nothing to attach to yet. Each is a typed error, also in the chronicle as a notice.</summary>
-    public IReadOnlyList<HearthError> Dormant => _dormant;
+    public IReadOnlyList<HearthError> Dormant => _contextErrors.Count == 0
+        ? _dormant
+        : [.. _dormant, .. _contextErrors.OrderBy(static pair => pair.Key).Select(static pair => pair.Value)];
 
     /// <summary>The events this Ember emitted since its log was last cleared, by port number with their arguments. The test runner reads it.</summary>
     public IReadOnlyList<(int Port, Slot[] Arguments)> Emitted => _emitted;
@@ -131,13 +155,27 @@ public sealed class EmberInstance : IEmberHost
     internal Result<Slot> Run(Chunk chunk, IReadOnlyList<Read> reads) => Run(chunk, reads, default);
 
     /// <summary>
-    /// Runs a chunk for a delay node. A delay node evaluates before the signals it reads, so a signal
-    /// already shows its end-of-last-tick value; a field shows the new one, so it is handed the value it
-    /// delivered last tick instead, and the node is told when the world has moved on.
+    /// Runs a chunk, for a node or for a delay node's argument. A delay node evaluates before the
+    /// signals it reads, so a signal it delays on already shows its end-of-last-tick value, or none
+    /// yet on the first tick; a field shows the new one, so it is handed the value it delivered last
+    /// tick instead, and the node is told when the world has moved on. Any other chunk stops on a
+    /// read with nothing behind it.
     /// </summary>
     internal Result<Slot> Run(Chunk chunk, IReadOnlyList<Read> reads, DelayNode? delayed, Dictionary<int, Slot>? previous)
     {
-        Refresh(reads);
+        if (delayed is null)
+        {
+            var ready = Ready(reads);
+            if (ready.IsError)
+            {
+                return Result<Slot>.Fail(ready.Error!);
+            }
+        }
+        else
+        {
+            Refresh(reads);
+        }
+
         if (delayed is not null && previous is not null && Live && delayed.HandedTick != Frame.Tick)
         {
             delayed.HandedTick = Frame.Tick;
@@ -165,7 +203,12 @@ public sealed class EmberInstance : IEmberHost
     /// <summary>Runs a chunk with arguments for its locals, as a test's expressions read their fixtures.</summary>
     internal Result<Slot> Run(Chunk chunk, IReadOnlyList<Read> reads, ReadOnlySpan<Slot> arguments)
     {
-        Refresh(reads);
+        var ready = Ready(reads);
+        if (ready.IsError)
+        {
+            return Result<Slot>.Fail(ready.Error!);
+        }
+
         return _runtime.Vm.Run(chunk, Frame, ref Fuel, arguments);
     }
 
@@ -180,6 +223,13 @@ public sealed class EmberInstance : IEmberHost
         }
 
         RefreshFields(reads);
+    }
+
+    /// <summary>Refreshes what a chunk reads, and names the first read with nothing behind it, if any: nothing runs on a value that is not there.</summary>
+    private Result Ready(IReadOnlyList<Read> reads)
+    {
+        Refresh(reads);
+        return Missing(reads) is { } missing ? Result.Fail(missing) : Result.Ok();
     }
 
     /// <summary>Starts a new tick for this Ember when the world has moved on: fresh fuel and a fresh count of emissions.</summary>
@@ -204,6 +254,12 @@ public sealed class EmberInstance : IEmberHost
         var component = _runtime.World.GetComponent(Component);
         foreach (var read in reads)
         {
+            if (read.Use is { } use)
+            {
+                RefreshContext(use);
+                continue;
+            }
+
             if (read.Delay is not null || read.Variable is not { } field || field.Kind == ValueKind.Signal || _written[field.Index])
             {
                 continue;
@@ -228,6 +284,11 @@ public sealed class EmberInstance : IEmberHost
             var value = component?.Fields.Get(variable.FieldId);
             Frame.Variables[variable.Index] = value is null ? Slot.None : Slot.Of(value);
         }
+
+        foreach (var use in Program.Uses)
+        {
+            RefreshContext(use);
+        }
     }
 
     /// <summary>
@@ -244,7 +305,7 @@ public sealed class EmberInstance : IEmberHost
 
         Tick();
         RefreshAll();
-        Frame.Variables.AsSpan().CopyTo(_before);
+        Frame.Variables.AsSpan(0, _before.Length).CopyTo(_before);
         if (handler.Guard is not null)
         {
             var guard = _runtime.Vm.Run(handler.Guard, Frame, ref Fuel, arguments);
@@ -273,7 +334,7 @@ public sealed class EmberInstance : IEmberHost
     {
         Tick();
         RefreshAll();
-        Frame.Variables.AsSpan().CopyTo(_before);
+        Frame.Variables.AsSpan(0, _before.Length).CopyTo(_before);
         var run = _runtime.Vm.Run(function.Chunk, Frame, ref Fuel, arguments);
         WriteBack();
         if (run.IsError)
@@ -370,6 +431,13 @@ public sealed class EmberInstance : IEmberHost
             _nodes.Add(new ProgramNode($"{program.Source.Name}.{output.Name}", output.Chunk, output.Reads, this, (ember, value) => ember.Post(new SetField(ember.Component, fieldId, value.ToValue()))));
         }
 
+        // A provide is derived like an output and posted to the Ember's own entity, where what hangs under it reads the name.
+        foreach (var provide in program.Provides)
+        {
+            var name = provide.Name;
+            _nodes.Add(new ProgramNode($"{program.Source.Name}.provide {name}", provide.Chunk, provide.Reads, this, (ember, value) => ember.Post(new ProvideContext(ember.Entity, name, value.ToValue()))));
+        }
+
         foreach (var drive in program.Drives)
         {
             var located = Site.Locate(drive.Type, drive.Member);
@@ -403,6 +471,15 @@ public sealed class EmberInstance : IEmberHost
             _runtime.Graph.Add(node);
         }
 
+        // A use is one graph edge: a change in its provider's context marks what reads the value dirty, and nothing else does.
+        foreach (var use in program.Uses)
+        {
+            if (!_providers[use.Index].IsEmpty)
+            {
+                Rewire(_providers[use.Index], use, watch: true);
+            }
+        }
+
         // The graph marks nothing dirty before it has derived an evaluation order, so the order comes
         // first, and then only this Ember's nodes start dirty: nothing else has changed for them.
         _ordered = _runtime.Graph.Build();
@@ -418,6 +495,8 @@ public sealed class EmberInstance : IEmberHost
         {
             Bind(handler);
         }
+
+        _built = true;
     }
 
     /// <summary>
@@ -466,6 +545,188 @@ public sealed class EmberInstance : IEmberHost
         }
 
         _runtime.Listen(source, signature.Member, handler, this);
+    }
+
+    /// <summary>
+    /// Binds each context value the Ember reads to its provider: the nearest entity above its own
+    /// that provides the name, itself first. A use is one graph edge, so a reader is marked dirty
+    /// when its provider's context changes and by nothing else. When a binding moves, the edge moves
+    /// with it and what reads the value wakes.
+    /// </summary>
+    internal void SettleContext()
+    {
+        var first = !_settled;
+        _settled = true;
+        List<SignalNode>? woken = null;
+        foreach (var use in Program.Uses)
+        {
+            var before = _providers[use.Index];
+            var after = _runtime.World.ContextProvider(Entity, use.Name);
+            if (!first && after.Equals(before))
+            {
+                continue;
+            }
+
+            if (_built && !before.IsEmpty)
+            {
+                Rewire(before, use, watch: false);
+            }
+
+            _providers[use.Index] = after;
+            _contextSeen[use.Index] = null;
+            _contextErrors.Remove(use.Index);
+            RefreshContext(use);
+            if (_built && !after.IsEmpty)
+            {
+                Rewire(after, use, watch: true);
+            }
+
+            if (_built)
+            {
+                (woken ??= []).AddRange(Readers(use));
+            }
+        }
+
+        if (woken is not null)
+        {
+            foreach (var node in woken)
+            {
+                _runtime.Graph.Invalidate(node);
+            }
+        }
+    }
+
+    /// <summary>True when a context value can be read: its slot holds a value, not the error of why not.</summary>
+    internal bool IsBound(ContextUse use) => Frame.Variables[use.Index].Kind is not (SlotKind.None or SlotKind.Error);
+
+    /// <summary>
+    /// Reads a context value into its slot from its provider, parsing the provider's value only when
+    /// it changed since the last read. False when nothing can be read: no entity provides the name,
+    /// or one provides it at another type than the Ember reads it. Each is a dormant dependency, on
+    /// record and in the chronicle once, and held in the slot as the error a read raises.
+    /// </summary>
+    private bool RefreshContext(ContextUse use)
+    {
+        var provider = _providers[use.Index];
+        var raw = provider.IsEmpty ? null : _runtime.World.ContextValue(provider, use.Name);
+        if (raw is null)
+        {
+            Report(use, Missing(use));
+            return false;
+        }
+
+        if (raw == _contextSeen[use.Index])
+        {
+            return true;
+        }
+
+        var parsed = ValueJson.Parse(raw.Json, null);
+        var value = parsed.IsError ? null : AsType(parsed.Value, use.Type!);
+        if (value is null)
+        {
+            Report(use, Mismatch(use, parsed.IsError ? raw : parsed.Value));
+            return false;
+        }
+
+        _contextSeen[use.Index] = raw;
+        Frame.Variables[use.Index] = Slot.Of(value);
+        _contextErrors.Remove(use.Index);
+        return true;
+    }
+
+    /// <summary>Holds a use's error in its slot, and puts it on record and in the chronicle when it is new.</summary>
+    private void Report(ContextUse use, HearthError error)
+    {
+        Frame.Variables[use.Index] = Slot.Of(error);
+        if (_contextErrors.TryGetValue(use.Index, out var known) && known.Message == error.Message)
+        {
+            return;
+        }
+
+        _contextErrors[use.Index] = error;
+        Post(new Notice(error.Message));
+    }
+
+    /// <summary>The typed error for a use no provider gives: <see cref="ErrorCode.ContextMissing"/>.</summary>
+    private HearthError Missing(ContextUse use) =>
+        new HearthError(ErrorCode.ContextMissing, $"{Program.Source.Name} reads \"{use.Name}\", and nothing above {_runtime.World.PathOf(Entity)} provides it: no ancestor provides the name, or a closed scope ends the walk first. What reads it waits until something does.", Program.Source.Name)
+            .WithDetail("name", use.Name).WithDetail("line", use.At.Line.ToString()).WithDetail("column", use.At.Column.ToString());
+
+    /// <summary>The typed error for a provider that gives a value at another type than the Ember reads it.</summary>
+    private HearthError Mismatch(ContextUse use, Value found)
+    {
+        var where = _runtime.World.PathOf(_providers[use.Index]);
+        var given = TypeCatalog.NameOf(ValueChecks.TypeOf(found));
+        return new HearthError(ErrorCode.ValidationFailed, $"{where} provides \"{use.Name}\" as a {given}, and {Program.Source.Name} reads it as a {TypeCatalog.NameOf(use.Type!)}.", where)
+            .WithDetail("expected", TypeCatalog.NameOf(use.Type!)).WithDetail("found", given);
+    }
+
+    /// <summary>
+    /// The typed error for the first read with nothing behind it: a context value that is not bound,
+    /// or a signal or a delay node with no value because its last evaluation failed. The fault carries
+    /// the cause. A sampled read is left alone: it takes what its source has when the reader runs,
+    /// which is nothing on the first tick.
+    /// </summary>
+    internal HearthError? Missing(IReadOnlyList<Read> reads)
+    {
+        foreach (var read in reads)
+        {
+            if (read.Use is { } use)
+            {
+                if (!IsBound(use))
+                {
+                    return _contextErrors.GetValueOrDefault(use.Index) ?? Missing(use);
+                }
+
+                continue;
+            }
+
+            if (read.Sampled)
+            {
+                continue;
+            }
+
+            EmberNode? source = read.Delay is { } delay ? _delays[delay.Index]
+                : read.Variable is { Kind: ValueKind.Signal } signal && _signals.GetValueOrDefault(signal.Name) is EmberNode node ? node
+                : null;
+            if (source is not null && !source.HasValue)
+            {
+                return NoValue(source);
+            }
+        }
+
+        return null;
+    }
+
+    private HearthError NoValue(EmberNode node) => new(node.Status is { } cause ? cause.Code : ErrorCode.ExecutionError,
+        $"{node.Name} has no value yet{(node.Status is { } why ? $": {why.Message}" : ": it has not evaluated.")}", Program.Source.Name);
+
+    /// <summary>How a provider's value becomes the type the Ember reads it at: as itself, any reference as a reference, or an Int as a Float. Null when it is of another type.</summary>
+    private static Value? AsType(Value value, FieldType type)
+    {
+        var own = ValueChecks.TypeOf(value);
+        return own == type || (own.Kind == FieldKind.Ref && type.Kind == FieldKind.Ref) ? value
+            : value is IntValue integer && TypeCatalog.Widens(own, type) ? new FloatValue(integer.Item)
+            : null;
+    }
+
+    private IEnumerable<EmberNode> Readers(ContextUse use) => _nodes.OfType<EmberNode>().Where(node => node.Inputs.Any(read => read.Use == use));
+
+    /// <summary>Moves the graph edge of a use to a provider, or away from one: what reads the value watches the provider's context, or stops.</summary>
+    private void Rewire(ElementId provider, ContextUse use, bool watch)
+    {
+        var field = new FieldRef(provider, EntitySchema.ContextField);
+        foreach (var node in Readers(use))
+        {
+            if (watch)
+            {
+                _runtime.Graph.Watch(node, field);
+            }
+            else
+            {
+                _runtime.Graph.Unwatch(node, field);
+            }
+        }
     }
 
     /// <summary>The error the graph found in this Ember's wiring, such as a cycle the compiler did not see.</summary>
@@ -522,10 +783,18 @@ public sealed class EmberRuntime
     /// <summary>Handlers by the component whose event wakes them and the event's name, in the order they were bound.</summary>
     private readonly Dictionary<(ElementId Component, string Event), List<(CompiledHandler Handler, EmberInstance Instance)>> _listeners = [];
 
+    /// <summary>How many attached Embers read a context value. While none does, no change in the world can move a binding.</summary>
+    private int _users;
+
+    /// <summary>True when the world changed in a way that may move a context binding: a value provided or withdrawn, a scope closed or opened, or an entity added or removed. Cleared when the bindings settle.</summary>
+    private bool _contextMoved;
+
     public EmberRuntime(TickLoop loop)
     {
         _loop = loop;
         _loop.Graph.Bind(loop.World);
+        _loop.World.Changed += NoteWorld;
+        _loop.AfterIntake += SettleContext;
     }
 
     public World World => _loop.World;
@@ -570,6 +839,13 @@ public sealed class EmberRuntime
         }
 
         var instance = new EmberInstance(program, entity, actor, this);
+        if (program.Uses.Count > 0)
+        {
+            // The uses bind before the defaults run, so a default reads what is provided.
+            _users++;
+            instance.SettleContext();
+        }
+
         foreach (var (name, value) in program.Constants)
         {
             instance.Frame.Variables[program.VariableOf(name).Index] = Slot.Of(value);
@@ -577,6 +853,12 @@ public sealed class EmberRuntime
 
         foreach (var initialiser in program.Initialisers)
         {
+            // A default is evaluated once, when the Ember attaches. One that reads a context value nothing gives yet leaves it at zero: the use is a dormant dependency on record.
+            if (initialiser.Reads.Any(read => read.Use is { } use && !instance.IsBound(use)))
+            {
+                continue;
+            }
+
             var run = instance.Run(initialiser.Chunk, initialiser.Reads);
             if (run.IsError)
             {
@@ -638,7 +920,45 @@ public sealed class EmberRuntime
             }
         }
 
+        if (instance.Program.Uses.Count > 0)
+        {
+            _users--;
+        }
+
         _instances.Remove(instance);
+    }
+
+    private void NoteWorld(ChronicleEvent change)
+    {
+        if (_users == 0 || _contextMoved)
+        {
+            return;
+        }
+
+        if (change.Kind is OpKind.AddEntity or OpKind.RemoveEntity
+            || (change.Kind == OpKind.SetField && (change.FieldId == EntitySchema.ContextField || change.FieldId == EntitySchema.ContextClosedField)))
+        {
+            _contextMoved = true;
+        }
+    }
+
+    /// <summary>
+    /// Binds each context use to its provider again after the world changed in a way that could move
+    /// it. The tick loop calls this after every intake, so binding settles in the tick a change lands;
+    /// a change made outside the loop is settled by the next tick, or by calling this.
+    /// </summary>
+    public void SettleContext()
+    {
+        if (!_contextMoved)
+        {
+            return;
+        }
+
+        _contextMoved = false;
+        foreach (var instance in _instances)
+        {
+            instance.SettleContext();
+        }
     }
 
     internal void Listen(ElementId component, string eventName, CompiledHandler handler, EmberInstance instance)

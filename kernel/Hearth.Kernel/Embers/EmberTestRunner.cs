@@ -182,6 +182,28 @@ public static class EmberTestRunner
                         }
                     }
 
+                    // A dotted name is a context value the test provides on the Ember's entity, as an ancestor would. The bindings settle at once, so the next step runs against them.
+                    if (failures.Count == 0)
+                    {
+                        foreach (var (name, expression) in given.Provides)
+                        {
+                            var value = Eval(expression, out var line);
+                            if (value.IsError)
+                            {
+                                failures.Add(Fault(line, value.Error!));
+                                break;
+                            }
+
+                            var provided = world.Commit(new ProvideContext(instance.Entity, name, value.Value.ToValue()), ResidentId.System, LayerId.Session);
+                            if (provided.IsError)
+                            {
+                                failures.Add(Fault(line, provided.Error!));
+                                break;
+                            }
+                        }
+                    }
+
+                    runtime.SettleContext();
                     break;
 
                 case TFire fire:

@@ -247,6 +247,9 @@ internal sealed class ChunkCompiler
             case TLoad load:
                 b.Push(OpCode.LoadVar, load.Variable.Index, 0, load.At);
                 break;
+            case TUse use:
+                b.Push(OpCode.LoadUse, use.Use.Index, 0, use.At);
+                break;
             case TDelay delay:
                 b.Push(OpCode.LoadNode, delay.Spec.Index, 0, delay.At);
                 break;

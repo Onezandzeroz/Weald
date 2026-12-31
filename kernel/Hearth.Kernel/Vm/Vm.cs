@@ -177,6 +177,19 @@ public sealed class Vm
                 case OpCode.LoadNode:
                     stack[sp++] = frame.Nodes[instruction.A];
                     break;
+                case OpCode.LoadUse:
+                {
+                    // A use that is not bound holds the error of why, which is raised where it is read and may be recovered.
+                    var slot = frame.Variables[instruction.A];
+                    if (slot.Kind == SlotKind.Error)
+                    {
+                        throw new VmFault((HearthError)slot.O!);
+                    }
+
+                    stack[sp++] = slot;
+                    break;
+                }
+
                 case OpCode.StoreVar:
                     frame.Variables[instruction.A] = stack[--sp];
                     break;

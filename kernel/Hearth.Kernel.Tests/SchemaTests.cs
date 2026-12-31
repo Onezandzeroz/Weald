@@ -15,9 +15,11 @@ public class SchemaTests
     {
         var registry = Fresh();
 
-        Assert.Equal(6, registry.Count);
+        Assert.Equal(7, registry.Count);
         Assert.True(registry.Knows("core.entity", 1));
-        Assert.Equal(9, registry.Latest("core.entity", 1)!.Fields.Count);
+        Assert.Equal(9, registry.Exact("core.entity", 1, 0)!.Fields.Count);
+        Assert.Equal(11, registry.Latest("core.entity", 1)!.Fields.Count);
+        Assert.Equal(1, registry.Latest("core.entity", 1)!.Minor);
         Assert.Equal("position", registry.Latest("core.entity", 1)!.Field(6)!.Name);
         Assert.Equal(EntitySchema.PositionField, registry.Latest("core.entity", 1)!.Field("position")!.Id);
         Assert.Single(registry.Implementing("core.IToggle"));

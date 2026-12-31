@@ -30,6 +30,9 @@ public enum ErrorCode
     /// <summary>A signal cycle has no delay edge to break it.</summary>
     CycleDetected,
 
+    /// <summary>A use has no provider above it: no ancestor provides the name, or a closed scope ends the walk first.</summary>
+    ContextMissing,
+
     /// <summary>An Ember spent its instruction budget for the tick.</summary>
     FuelExhausted,
 

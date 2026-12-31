@@ -1,0 +1,19 @@
+{
+  "name": "core.entity",
+  "major": 1,
+  "minor": 1,
+  "description": "The built-in fields of every entity: its place in the tree, its local transform, its name and tags, and the context values it provides to what hangs under it. An entity's own fields are a component like any other, so validation, version tolerance and unknown-field preservation apply to the tree itself.",
+  "fields": [
+    { "id": 1, "name": "parent", "type": "ref(entity)", "replication": "lww", "relation": { "kind": "owner", "cardinality": "one", "onRemoved": "cascade" }, "hint": "The entity this one hangs under. None on the root. Removing a parent removes its children." },
+    { "id": 2, "name": "children", "type": "list(ref(entity))", "replication": "lww", "relation": { "kind": "child", "cardinality": "ordered", "onRemoved": "clear" }, "hint": "Child entities in display order. Removing a child drops it from this list." },
+    { "id": 3, "name": "components", "type": "list(ref(component))", "replication": "lww", "relation": { "kind": "component", "cardinality": "ordered", "onRemoved": "clear" }, "hint": "Components in attachment order." },
+    { "id": 4, "name": "name", "type": "string", "default": "", "hint": "A label inside the parent's scope. Names never carry identity; ids do." },
+    { "id": 5, "name": "active", "type": "bool", "default": true, "hint": "An inactive entity and its subtree take no part in simulation or drawing." },
+    { "id": 6, "name": "position", "type": "vector", "default": [0, 0, 0], "replication": "lww", "unit": "metre", "hint": "Local position relative to the parent." },
+    { "id": 7, "name": "rotation", "type": "quaternion", "default": [0, 0, 0, 1], "replication": "lww", "hint": "Local rotation as x, y, z, w." },
+    { "id": 8, "name": "scale", "type": "vector", "default": [1, 1, 1], "replication": "lww", "hint": "Local scale per axis." },
+    { "id": 9, "name": "tags", "type": "list(string)", "default": [], "hint": "Free labels for finding and filtering." },
+    { "id": 10, "name": "context", "type": "map(string, raw)", "default": {}, "replication": "lww", "hint": "The context values this entity provides to what hangs under it, by dotted name. Each value is kept in its tagged form, so its type travels with it. Written one name at a time through the front door, so two provides in one tick both land." },
+    { "id": 11, "name": "contextClosed", "type": "bool", "default": false, "hint": "True when what hangs under this entity inherits nothing from above it: a use under a closed scope resolves on this entity or below it, or is missing." }
+  ]
+}

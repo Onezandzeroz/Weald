@@ -61,6 +61,12 @@ public sealed record TMember(TExpr Target, string Name, FieldType Type, SourceSp
 /// <summary>A call the VM runs: a built-in that is not a delay primitive.</summary>
 public sealed record TCall(BuiltIn BuiltIn, IReadOnlyList<TExpr> Arguments, FieldType Type, SourceSpan At) : TExpr(Type, At);
 
+/// <summary>
+/// Reads a context value. A use names no type of its own: it takes the type of the place it is written,
+/// and is bound to the nearest provider above the Ember's entity when the Ember attaches.
+/// </summary>
+public sealed record TUse(ContextUse Use, bool Sampled, FieldType Type, SourceSpan At) : TExpr(Type, At);
+
 /// <summary>Something outside the Ember, read by a capitalised name and a member: a sibling component's field or a child entity's.</summary>
 public sealed record TExternal(string Name, string Member, FieldType Type, SourceSpan At) : TExpr(Type, At);
 
@@ -73,8 +79,12 @@ public sealed record TConditional(TExpr Condition, TExpr Then, TExpr Else, Field
 /// <summary>An Int where a Float is wanted.</summary>
 public sealed record TConvert(TExpr Operand, FieldType Type, SourceSpan At) : TExpr(Type, At);
 
-/// <summary>One thing a typed tree reads: a variable of the Ember, or the output of one of its delay nodes.</summary>
-public sealed record Read(Variable? Variable, DelaySpec? Delay, bool Sampled);
+/// <summary>One thing a typed tree reads: a variable of the Ember, the output of one of its delay nodes, or a context value it uses.</summary>
+public sealed record Read(Variable? Variable, DelaySpec? Delay, bool Sampled, ContextUse? Use = null)
+{
+    /// <summary>A read of a context value, sampled or not.</summary>
+    public static Read Of(ContextUse use, bool sampled = false) => new(null, null, sampled, use);
+}
 
 public static class Reads
 {
@@ -85,6 +95,9 @@ public static class Reads
         {
             case TLoad load:
                 yield return new Read(load.Variable, null, load.Sampled);
+                break;
+            case TUse use:
+                yield return Read.Of(use.Use, use.Sampled);
                 break;
             case TDelay delay:
                 yield return new Read(null, delay.Spec, delay.Sampled);
@@ -151,7 +164,7 @@ public static class Reads
     public static IReadOnlyList<Read> Distinct(TExpr expr) => Of(expr).Distinct().ToArray();
 
     /// <summary>What a tree reads without sampling and without a delay, which is where a cycle can form.</summary>
-    public static IEnumerable<Variable> Direct(TExpr expr) => Of(expr).Where(static r => !r.Sampled && r.Delay is null).Select(static r => r.Variable!);
+    public static IEnumerable<Variable> Direct(TExpr expr) => Of(expr).Where(static r => !r.Sampled && r.Delay is null && r.Use is null).Select(static r => r.Variable!);
 }
 
 /// <summary>Kindling source positions as the kernel's errors carry them.</summary>

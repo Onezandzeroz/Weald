@@ -68,10 +68,10 @@ internal sealed class SyntaxParser
             var name = Current;
             if (name.Kind != TokenKind.Identifier || char.IsUpper(name.Text[0]))
             {
-                return Result<TestStep>.Fail(Error("A given names a param, an input or a state of the Ember.", "a name"));
+                return Result<TestStep>.Fail(Error("A given names a param, an input or a state of the Ember, or a context value by its dotted name.", "a name"));
             }
 
-            _index++;
+            var target = DottedName();
             if (!TakeOp("="))
             {
                 return Result<TestStep>.Fail(Error("A given is `name = expression`.", "="));
@@ -83,7 +83,7 @@ internal sealed class SyntaxParser
                 return Result<TestStep>.Fail(value.Error!);
             }
 
-            values.Add((name.Text, value.Value));
+            values.Add((target, value.Value));
         }
         while (TakeOp(","));
         return new GivenStep(values, values[0].Value.At);
@@ -342,6 +342,19 @@ internal sealed class SyntaxParser
         return target.Value is CallExpr call
             ? new CallStmt(call, head.At)
             : Result<Stmt>.Fail(Error($"\"{Path(target.Value)}\" stands alone: write it with := or call it with ( ).", ":= or ("));
+    }
+
+    /// <summary>The dotted name after <c>use</c>, as <c>outfit.accent</c>. The first identifier is current.</summary>
+    private string DottedName()
+    {
+        var text = Take().Text;
+        while (IsOp(".") && _tokens[Math.Min(_index + 1, _tokens.Length - 1)].Kind == TokenKind.Identifier)
+        {
+            _index++;
+            text += "." + Take().Text;
+        }
+
+        return text;
     }
 
     /// <summary>A type name as written: <c>Int</c>, or <c>Hearth.Color</c>. Null when the next tokens are not one.</summary>
@@ -633,7 +646,7 @@ internal sealed class SyntaxParser
                     "true" => new BoolExpr(true, token.At),
                     "false" => new BoolExpr(false, token.At),
                     "none" => new NoneExpr(token.At),
-                    "use" when Current.Kind == TokenKind.Identifier => new UseExpr(Take().Text, token.At),
+                    "use" when Current.Kind == TokenKind.Identifier => new UseExpr(DottedName(), token.At),
                     "use" => Result<Expr>.Fail(new KindlingError("`use` names the context value it reads.", token.At, "a name", token.Text)),
                     _ => Result<Expr>.Fail(new KindlingError($"\"{token.Text}\" does not start an expression.", token.At, "an expression", token.Text)),
                 };

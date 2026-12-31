@@ -8,9 +8,6 @@ using UnaryOp = Hearth.Kindling.Grammar.UnaryOp;
 
 namespace Hearth.Kernel.Embers;
 
-/// <summary>Reads a context value provided by an ancestor. Context values arrive with `provide` and `use`.</summary>
-public sealed record TUse(string Name, FieldType Type, SourceSpan At) : TExpr(Type, At);
-
 /// <summary>`none` before its type is known: it takes the type of the reference it is compared with or written to.</summary>
 public sealed record TNone(SourceSpan At) : TExpr(FieldType.Raw, At);
 
@@ -82,7 +79,20 @@ public sealed class CheckScope
     /// </summary>
     public TExpr Bind(TExpr candidate, FieldType type, SourceSpan at)
     {
-        if (candidate is not TLocal local || local.Local.Type is not null || type == TypeCatalog.Unknown)
+        if (type == TypeCatalog.Unknown)
+        {
+            return candidate;
+        }
+
+        // A use names no type of its own: it takes the type of the place it is written, as an open parameter does.
+        if (candidate is TUse { Use.Type: null } untyped)
+        {
+            untyped.Use.Type = type;
+            untyped.Use.BoundAt = at;
+            return untyped with { Type = type };
+        }
+
+        if (candidate is not TLocal local || local.Local.Type is not null)
         {
             return candidate;
         }
@@ -93,22 +103,27 @@ public sealed class CheckScope
     }
 
     /// <summary>True when a local bound at two places was used at a type other than the one it took. The fault names both uses.</summary>
-    public bool Rebound(Local local, FieldType type, SourceSpan at, out HearthError? conflict)
+    public bool Rebound(Local local, FieldType type, SourceSpan at, out HearthError? conflict) => Rebound(local.Name, local.Type, local.BoundAt, type, at, out conflict);
+
+    /// <summary>True when a use is read at two types. The fault names both places.</summary>
+    public bool Rebound(ContextUse use, FieldType type, SourceSpan at, out HearthError? conflict) => Rebound(use.Name, use.Type, use.BoundAt, type, at, out conflict);
+
+    private static bool Rebound(string name, FieldType? bound, SourceSpan? boundAt, FieldType type, SourceSpan at, out HearthError? conflict)
     {
         conflict = null;
-        if (local.Type is null || local.Type == type || type == TypeCatalog.Unknown)
+        if (bound is null || bound == type || type == TypeCatalog.Unknown)
         {
             return false;
         }
 
-        // An Int where a Float-family type is wanted widens; anything else is two types for one parameter.
-        if (local.Type.Kind == FieldKind.Int && TypeCatalog.Widens(local.Type, type))
+        // An Int where a Float-family type is wanted widens; anything else is two types for one name.
+        if (bound.Kind == FieldKind.Int && TypeCatalog.Widens(bound, type))
         {
             return false;
         }
 
-        conflict = Fail($"\"{local.Name}\" is a {TypeCatalog.NameOf(local.Type)} where a {TypeCatalog.NameOf(type)} is needed.", at, TypeCatalog.NameOf(type), TypeCatalog.NameOf(local.Type))
-            .WithDetail("bound", local.BoundAt is { } bound ? $"line:{bound.Line} column:{bound.Column}" : string.Empty);
+        conflict = Fail($"\"{name}\" is a {TypeCatalog.NameOf(bound)} where a {TypeCatalog.NameOf(type)} is needed.", at, TypeCatalog.NameOf(type), TypeCatalog.NameOf(bound))
+            .WithDetail("bound", boundAt is { } first ? $"line:{first.Line} column:{first.Column}" : string.Empty);
         return true;
     }
 
@@ -130,11 +145,11 @@ public sealed class ExpressionChecker
 
     private readonly Func<string, string, Result<FieldType>>? _external;
 
-    private readonly Func<string, Result<FieldType>>? _context;
+    private readonly Func<string, SourceSpan, Result<ContextUse>>? _context;
 
     private readonly List<DelaySpec> _delays = [];
 
-    public ExpressionChecker(IEnumerable<Variable> variables, CheckScope? scope = null, Func<string, string, Result<FieldType>>? external = null, Func<string, Result<FieldType>>? context = null)
+    public ExpressionChecker(IEnumerable<Variable> variables, CheckScope? scope = null, Func<string, string, Result<FieldType>>? external = null, Func<string, SourceSpan, Result<ContextUse>>? context = null)
     {
         _variables = variables.ToDictionary(static v => v.Name, StringComparer.Ordinal);
         _scope = scope;
@@ -178,6 +193,11 @@ public sealed class ExpressionChecker
         if (_scope is not null && bound is TLocal local && _scope.Rebound(local.Local, type, Source.Of(expr.At), out var conflict) && conflict is not null)
         {
             return Result<TExpr>.Fail(conflict);
+        }
+
+        if (_scope is not null && bound is TUse use && _scope.Rebound(use.Use, type, Source.Of(expr.At), out var useConflict) && useConflict is not null)
+        {
+            return Result<TExpr>.Fail(useConflict);
         }
 
         return Result<TExpr>.Fail(Fail($"{TypeCatalog.NameOf(bound.Type)} where a {TypeCatalog.NameOf(type)} is needed.", expr.At, TypeCatalog.NameOf(type), TypeCatalog.NameOf(bound.Type)));
@@ -246,7 +266,8 @@ public sealed class ExpressionChecker
                 }
 
                 // A member shows its owner's type: a component shows a vector, a colour or a quaternion; `name` shows a resident.
-                if (_scope is not null && target.Value is TLocal { Local.Type: null } && TypeCatalog.OwnerOf(member.Name) is { } shown)
+                var open = target.Value is TLocal { Local.Type: null } or TUse { Use.Type: null };
+                if (_scope is not null && open && TypeCatalog.OwnerOf(member.Name) is { } shown)
                 {
                     target = _scope.Bind(target.Value, shown, Source.Of(member.At));
                 }
@@ -329,13 +350,14 @@ public sealed class ExpressionChecker
 
             case UseExpr use:
             {
+                // A use is typed by the place it is written, which is why it is returned open until something shows its type.
                 if (_context is null)
                 {
                     return Result<TExpr>.Fail(Fail($"\"{use.Name}\" is not provided here.", use.At, "a provided context value", use.Name));
                 }
 
-                var provided = _context(use.Name);
-                return provided.IsError ? Result<TExpr>.Fail(provided.Error!) : new TUse(use.Name, provided.Value, Source.Of(use.At));
+                var bound = _context(use.Name, Source.Of(use.At));
+                return bound.IsError ? Result<TExpr>.Fail(bound.Error!) : new TUse(bound.Value, sampled, bound.Value.Type ?? TypeCatalog.Unknown, Source.Of(use.At));
             }
 
             default:

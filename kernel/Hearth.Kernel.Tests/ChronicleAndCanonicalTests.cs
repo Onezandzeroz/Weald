@@ -194,7 +194,7 @@ public class CanonicalFormTests
         const string future = """
             {"format":0,"root":"00000000000000000000000000000001","entities":[
               {"id":"00000000000000000000000000000001","fields":{"1":null,"2":["00000000000000000000000000000002"],"3":[],"4":"Room","5":true,"6":[0,0,0],"7":[0,0,0,1],"8":[1,1,1],"9":[]}},
-              {"id":"00000000000000000000000000000002","fields":{"1":"00000000000000000000000000000001","2":[],"3":["00000000000000000000000000000003"],"4":"Lamp","5":true,"6":[1,2,3],"7":[0,0,0,1],"8":[1,1,1],"9":[],"10":{"future":"field","n":2.50}}},
+              {"id":"00000000000000000000000000000002","fields":{"1":"00000000000000000000000000000001","2":[],"3":["00000000000000000000000000000003"],"4":"Lamp","5":true,"6":[1,2,3],"7":[0,0,0,1],"8":[1,1,1],"9":[],"42":{"future":"field","n":2.50}}},
               {"id":"00000000000000000000000000000004","fields":{"1":"00000000000000000000000000000002","2":[],"3":[],"4":"","5":true,"6":[0,0,0],"7":[0,0,0,1],"8":[1,1,1],"9":[]}}
             ],"components":[
               {"id":"00000000000000000000000000000003","owner":"00000000000000000000000000000002","schema":"core.light","major":1,"minor":4,"fields":{"1":"point","2":[1,1,1,1],"3":1,"4":10,"5":45,"12":["later","minor"]}},
@@ -222,7 +222,7 @@ public class CanonicalFormTests
         Assert.True(world.GetComponent(ElementId.Parse("00000000000000000000000000000005"))!.Dormant);
         Assert.Equal(new FloatValue(10), world.GetComponent(ElementId.Parse("00000000000000000000000000000003"))!.Fields.Get(4));
         Assert.Equal(new RawValue("""["later","minor"]"""), world.GetComponent(ElementId.Parse("00000000000000000000000000000003"))!.Fields.Get(12));
-        Assert.Equal(new RawValue("""{"future":"field","n":2.50}"""), world.GetEntity(ElementId.Parse("00000000000000000000000000000002"))!.Fields.Get(10));
+        Assert.Equal(new RawValue("""{"future":"field","n":2.50}"""), world.GetEntity(ElementId.Parse("00000000000000000000000000000002"))!.Fields.Get(42));
     }
 
     [Fact]

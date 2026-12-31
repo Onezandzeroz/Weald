@@ -21,6 +21,25 @@ public sealed class Local(string name, int index)
 }
 
 /// <summary>
+/// A use of a context value in an Ember. A use names no type of its own: it takes the type of the
+/// place it is written, found the way a parameter's is, and <see cref="Index"/> is where the bound
+/// value sits in the Ember's frame, after its variables.
+/// </summary>
+public sealed class ContextUse(string name, SourceSpan at, int index)
+{
+    public string Name { get; } = name;
+
+    /// <summary>Where the Ember first uses it, for the error when nothing shows its type.</summary>
+    public SourceSpan At { get; } = at;
+
+    public int Index { get; } = index;
+
+    public FieldType? Type { get; set; }
+
+    public SourceSpan? BoundAt { get; set; }
+}
+
+/// <summary>
 /// A function of the Ember as the checker sees it: its parameters by name, and the type a return
 /// statement gives, which is <see cref="TypeCatalog.Nothing"/> when none does. The checker fills the
 /// types in as it finds them.
@@ -114,14 +133,23 @@ public sealed record CompiledHandler(HandlerSignature Signature, Chunk? Guard, C
 /// <summary>A compiled expression and what it reads, so the runtime can refresh its inputs first.</summary>
 public sealed record CompiledExpression(Chunk Chunk, IReadOnlyList<Read> Reads);
 
+/// <summary>
+/// A context value the Ember provides to what hangs under its entity: a derived value, posted to the
+/// entity as a provide whenever it changes, the way an output is written to its field.
+/// </summary>
+public sealed record CompiledProvide(string Name, FieldType Type, Chunk Chunk, IReadOnlyList<Read> Reads, SourceSpan At);
+
 /// <summary>An event a test expects the Ember to have emitted since its last when step, with the arguments it carries.</summary>
 public sealed record ExpectedEmission(string Event, IReadOnlyList<CompiledExpression> Arguments);
 
 /// <summary>A typed step of a test. Every expression of a step reads the test's fixtures as its chunk's locals.</summary>
 public abstract record TStep(SourceSpan At);
 
-/// <summary>Sets params, inputs and states of a fresh instance of the Ember.</summary>
-public sealed record TGiven(IReadOnlyList<(Variable Variable, CompiledExpression Value)> Settings, SourceSpan At) : TStep(At);
+/// <summary>
+/// Sets params, inputs and states of a fresh instance of the Ember, and provides context values on
+/// its entity under dotted names, as an ancestor would.
+/// </summary>
+public sealed record TGiven(IReadOnlyList<(Variable Variable, CompiledExpression Value)> Settings, IReadOnlyList<(string Name, CompiledExpression Value)> Provides, SourceSpan At) : TStep(At);
 
 /// <summary>Fires an event with arguments: a sibling component's by its short name, or one of the Ember's own when <see cref="Type"/> is null.</summary>
 public sealed record TFire(string? Type, string Event, IReadOnlyList<CompiledExpression> Arguments, SourceSpan At) : TStep(At);

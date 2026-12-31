@@ -27,6 +27,15 @@ public sealed record AddComponent(ElementId Entity, string SchemaName, int Major
 /// <summary>Removes a component. Relations with the error rule can refuse.</summary>
 public sealed record RemoveComponent(ElementId Component) : Change;
 
+    /// <summary>
+    /// Provides a context value on an entity for what hangs under it, or replaces the one under that
+    /// name. Merges per name at the front door, so concurrent provides both land.
+    /// </summary>
+    public sealed record ProvideContext(ElementId Entity, string Name, Value Value) : Change;
+
+    /// <summary>Withdraws a context value. A use that read it is missing from then on.</summary>
+    public sealed record DropContext(ElementId Entity, string Name) : Change;
+
 /// <summary>Records a note in the chronicle without touching state.</summary>
 public sealed record Notice(string Text) : Change;
 

@@ -123,7 +123,9 @@ public sealed class Loopback
     /// <summary>Builds the handshake a Keeper sends a joining participant.</summary>
     public Frame Welcome(ulong lastApplied = 0)
     {
-        var schemas = _keeper.Schemas.All.ToDictionary(static s => s.Name, static s => s.Fingerprint.ToString(), StringComparer.Ordinal);
+        // One fingerprint per schema name: the newest version this build knows.
+        var schemas = _keeper.Schemas.All.GroupBy(static s => s.Name, StringComparer.Ordinal)
+            .ToDictionary(static g => g.Key, static g => g.OrderByDescending(static s => s.Major).ThenByDescending(static s => s.Minor).First().Fingerprint.ToString(), StringComparer.Ordinal);
         return new Frame(Channel.Control, FrameKind.Welcome, FrameFlags.None, 0, lastApplied, _keeper.Tick, Control.Welcome(true, Program.Version, _keeper.Tick, _keeper.Chronicle.FirstSequence, _keeper.Chronicle.LastSequence, schemas));
     }
 

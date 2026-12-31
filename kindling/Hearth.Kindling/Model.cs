@@ -31,6 +31,12 @@ public sealed record ValueDecl(PortKind Kind, string Name, string Type, string? 
     public Span? TextAt { get; init; }
 }
 
+/// <summary>A context value the Ember's entity provides to what hangs under it. The name is dotted; the default is compiled from <see cref="TextAt"/>.</summary>
+public sealed record ProvideDecl(string Name, string Type, string Default, Span At)
+{
+    public Span? TextAt { get; init; }
+}
+
 /// <summary>An event the Ember raises, with `name: Type` parameters.</summary>
 public sealed record EventDecl(string Name, IReadOnlyList<string> Params, Span At);
 
@@ -85,6 +91,8 @@ public sealed record Ember(string Name, string Pack, string SchemaName, Span At)
 
     public List<EventDecl> Events { get; } = [];
 
+    public List<ProvideDecl> Provides { get; } = [];
+
     public List<ValueDecl> States { get; } = [];
 
     public List<ValueDecl> Signals { get; } = [];
@@ -105,7 +113,7 @@ public sealed record Ember(string Name, string Pack, string SchemaName, Span At)
     public IEnumerable<string> AllNames() =>
         Params.Select(static v => v.Name).Concat(Inputs.Select(static v => v.Name)).Concat(Outputs.Select(static v => v.Name))
             .Concat(States.Select(static v => v.Name)).Concat(Signals.Select(static v => v.Name)).Concat(Events.Select(static e => e.Name))
-            .Concat(Functions.Select(static f => f.Name));
+            .Concat(Functions.Select(static f => f.Name)).Concat(Provides.Select(static p => p.Name));
 }
 
 /// <summary>A parsed Kindling file.</summary>

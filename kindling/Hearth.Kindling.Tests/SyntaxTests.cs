@@ -292,6 +292,31 @@ public class SyntaxTests
         return spans;
     }
 
+    [Fact]
+    public void A_provide_declaration_and_a_dotted_use_parse_and_print()
+    {
+        var source = File.ReadAllText(Path.Combine(Vectors, "context.kindling"));
+        var parsed = Parser.Parse(source);
+        Assert.True(parsed.IsOk, parsed.ToString());
+        var trim = parsed.Value.Embers[0];
+
+        Assert.Equal(["outfit.collar", "world.rules.maxSpeed"], trim.Provides.Select(static p => p.Name));
+        Assert.Equal("#2a4d69", trim.Provides[0].Default);
+        Assert.Equal(new Span(6, 34), trim.Provides[0].TextAt!.Value);
+
+        // A test provides a context value through a given with a dotted name.
+        var given = (GivenStep)Syntax.ParseTestStep("given outfit.accent = #ff0000, trim = false", new Span(12, 3)).Value;
+        Assert.Equal(["outfit.accent", "trim"], given.Values.Select(static v => v.Name));
+
+        var accent = Syntax.ParseExpression("use outfit.accent", new Span(10, 26)).Value;
+        Assert.Equal(new UseExpr("outfit.accent", new Span(10, 26)), accent);
+        Assert.Equal("use outfit.accent", Syntax.Print(accent));
+
+        var printed = Printer.Print(parsed.Value);
+        Assert.Equal(source, printed);
+        Assert.Equal(printed, Printer.Print(Parser.Parse(printed).Value));
+    }
+
     private static string FindRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

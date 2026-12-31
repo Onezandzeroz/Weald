@@ -98,6 +98,15 @@ public static class EntitySchema
 
     public const int TagsField = 9;
 
+    /// <summary>The context values an entity provides to what hangs under it, by dotted name, each in its tagged form. Since v1.1.</summary>
+    public const int ContextField = 10;
+
+    /// <summary>True when what hangs under the entity inherits no context from above it. Since v1.1.</summary>
+    public const int ContextClosedField = 11;
+
+    /// <summary>A context name: dotted lowerCamel segments, such as <c>outfit.accent</c> or <c>world.rules.maxSpeed</c>.</summary>
+    public static readonly Regex ContextNamePattern = new(@"^[a-z][A-Za-z0-9_]*(\.[a-z][A-Za-z0-9_]*)*$", RegexOptions.Compiled);
+
     public static readonly Regex EntityNamePattern = new(@"^[a-z][a-zA-Z0-9]*$|^[A-Z][a-zA-Z0-9]*( [A-Z][a-zA-Z0-9]*)*$", RegexOptions.Compiled);
 
     public static VectorValue DefaultPosition { get; } = new(0, 0, 0);

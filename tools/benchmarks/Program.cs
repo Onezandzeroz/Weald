@@ -249,6 +249,75 @@ public static class Program
         });
         Count("us per run of the Door's test", tested / 1_000.0);
 
+        // 12. Context values: a use is one graph edge. Idle ticks with readers attached scan nothing and
+        // evaluate nothing, a change elsewhere in the world's shape costs one settle pass over the
+        // readers, and a new value under the name costs one evaluation per reader.
+        var trimProgram = EmberCompiler.Compile("""
+            pack hearth.outfits
+
+            ember Trim {
+              signal accent: Color = use outfit.accent
+            }
+            """);
+        if (trimProgram.IsError)
+        {
+            throw new InvalidOperationException(trimProgram.Error.ToString());
+        }
+
+        var outfitWorld = World.Create();
+        var outfitMaker = Resident.Human("Mira", Role.Maker);
+        outfitWorld.Join(outfitMaker);
+        var outfitLoop = new TickLoop(outfitWorld, new ReactiveGraph());
+        var outfitRuntime = new EmberRuntime(outfitLoop);
+        var outfitBody = outfitWorld.Commit(new AddEntity(outfitWorld.Root, Name: "Body"), outfitMaker.Id, LayerId.Session).Value.CreatedEntities[0];
+        outfitWorld.Commit(new ProvideContext(outfitBody, "outfit.accent", new ColorValue(1, 0, 0, 1)), outfitMaker.Id, LayerId.Session);
+        var readers = quick ? 400 : 2_400;
+        for (var i = 0; i < readers; i++)
+        {
+            var jacket = outfitWorld.Commit(new AddEntity(outfitBody, Name: "Jacket"), outfitMaker.Id, LayerId.Session).Value.CreatedEntities[0];
+            var attached = outfitRuntime.Attach(trimProgram.Value, jacket, outfitMaker.Id);
+            if (attached.IsError || attached.Value.Dormant.Count != 0)
+            {
+                throw new InvalidOperationException(attached.IsError ? attached.Error.ToString() : attached.Value.Dormant[0].ToString());
+            }
+        }
+
+        outfitLoop.Step();
+        var outfitIdleBefore = outfitLoop.Graph.Nodes.Sum(static n => n.Evaluations);
+        var idleOutfit = Bench($"tick, {readers:N0} Embers reading a context value, idle", 5_000, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                outfitLoop.Step();
+            }
+        });
+        Count("evaluations per idle tick, context readers attached (0 expected)", (outfitLoop.Graph.Nodes.Sum(static n => n.Evaluations) - outfitIdleBefore) / (double)(3 + Batches) / 5_000);
+
+        // An entity added and removed elsewhere moves no binding, but every reader is settled once a tick.
+        var settled = Bench("tick after an entity is added elsewhere: one settle pass over the readers", quick ? 200 : 500, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                var hat = outfitWorld.Commit(new AddEntity(outfitWorld.Root, Name: "Hat"), outfitMaker.Id, LayerId.Session).Value.CreatedEntities[0];
+                outfitWorld.Commit(new RemoveEntity(hat), outfitMaker.Id, LayerId.Session);
+                outfitLoop.Step();
+            }
+        });
+        Count("us per settle pass over the readers, with its tick", settled / 1_000.0);
+
+        // Each iteration evaluates every reader once, so the count is kept to what a few seconds buy.
+        var recoloured = Bench("tick after a new value under the provided name: one evaluation per reader", quick ? 200 : 500, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                outfitWorld.Commit(new ProvideContext(outfitBody, "outfit.accent", new ColorValue(0, i % 2, 0, 1)), outfitMaker.Id, LayerId.Session);
+                outfitLoop.Step();
+            }
+        });
+        Count("us per rebind tick, with its commit", recoloured / 1_000.0);
+        outfitWorld.Commit(new ProvideContext(outfitBody, "outfit.accent", new ColorValue(0, 0, 1, 1)), outfitMaker.Id, LayerId.Session);
+        Count("evaluations in a rebind tick (one per reader expected)", outfitLoop.Step().Evaluations);
+
         Console.WriteLine();
         Console.WriteLine("Numbers are from this machine only. No charter target is claimed met by them.");
         return 0;

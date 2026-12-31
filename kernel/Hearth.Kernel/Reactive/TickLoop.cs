@@ -159,6 +159,9 @@ public sealed class TickLoop
     /// <summary>Fires after the commit phase, for building the render packet and flushing replication.</summary>
     public event Action<TickReport>? AfterTick;
 
+    /// <summary>Fires after each intake and before propagation, where bindings that follow the world's shape settle, as context values do.</summary>
+    public event Action? AfterIntake;
+
     public int PendingWrites => _pending.Count;
 
     /// <summary>Queues a write to land at the next intake. Handlers use this so their writes never appear mid-phase.</summary>
@@ -193,6 +196,9 @@ public sealed class TickLoop
                     writes += landed.Value.Changes;
                 }
             }
+
+            // Bindings that follow the world's shape settle here, in the tick the change landed, before anything evaluates.
+            AfterIntake?.Invoke();
 
             // 2 Propagate: field changes already marked their readers; delay edges become current now.
             if (iterations == 0)

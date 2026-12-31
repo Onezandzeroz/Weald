@@ -26,6 +26,12 @@ public enum OpCode : byte
     /// <summary>Pushes the output of a reactive node of the Ember. A is the node's index.</summary>
     LoadNode,
 
+    /// <summary>
+    /// Pushes a context value the Ember reads. A is the use's index in the frame. A use that is not
+    /// bound holds the error of why, which is raised where it is read: nothing reads a value that is not there.
+    /// </summary>
+    LoadUse,
+
     /// <summary>Stores the top of the stack into a local of the frame. A is the variable's index.</summary>
     StoreVar,
 

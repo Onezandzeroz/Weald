@@ -207,6 +207,8 @@ public sealed class World
         yield return new(EntitySchema.RotationField, EntitySchema.DefaultRotation);
         yield return new(EntitySchema.ScaleField, EntitySchema.DefaultScale);
         yield return new(EntitySchema.TagsField, ListValue.Empty);
+        yield return new(EntitySchema.ContextField, MapValue.Empty);
+        yield return new(EntitySchema.ContextClosedField, new BoolValue(false));
     }
 
     private void OnChronicleAppended(ChronicleEvent e)
@@ -548,6 +550,9 @@ public sealed class World
 
         /// <summary>True for the writes the kernel makes itself so relations stay consistent. The actor is still recorded.</summary>
         public bool Consequential { get; init; }
+
+        /// <summary>The one name of a map field a write changes, for a context value. Null for a write of the whole field.</summary>
+        public string? Key { get; init; }
     }
 
     private Result<Planned> Plan(Change change, Resident actor, LayerId layer, List<Planned> plan)
@@ -564,6 +569,10 @@ public sealed class World
                 return PlanAddComponent(addComponent, actor, layer);
             case RemoveComponent removeComponent:
                 return PlanRemove(removeComponent.Component, actor, layer, change.Note, plan, isEntity: false);
+            case ProvideContext provide:
+                return PlanContext(provide.Entity, provide.Name, provide.Value, actor, layer);
+            case DropContext drop:
+                return PlanContext(drop.Entity, drop.Name, null, actor, layer);
             case Notice notice:
                 return new Planned { Kind = OpKind.Notice, Target = Root, Note = notice.Text };
             default:
@@ -651,6 +660,109 @@ public sealed class World
         }
 
         return new Planned { Kind = OpKind.SetField, Target = set.Holder, FieldId = set.FieldId, Value = set.Value, Note = set.Note };
+    }
+
+    /// <summary>
+    /// A context value provided or withdrawn on an entity. It is planned like a field write of the
+    /// entity's context; the merge with the other names happens at execution, so two provides in one
+    /// tick both land.
+    /// </summary>
+    private Result<Planned> PlanContext(ElementId entity, string name, Value? value, Resident actor, LayerId layer)
+    {
+        var denied = WriteDenied(actor, layer, value is null ? "Withdrawing a context value" : "Providing a context value");
+        if (denied.IsError)
+        {
+            return Result<Planned>.Fail(denied.Error!);
+        }
+
+        if (!_entities.ContainsKey(entity))
+        {
+            return Result<Planned>.Fail(new HearthError(ErrorCode.NotFound, $"No entity {entity.ToShortString()} to provide context on.", entity.ToShortString()));
+        }
+
+        var visibility = CheckWritable(entity, actor, layer);
+        if (visibility.IsError)
+        {
+            return Result<Planned>.Fail(visibility.Error!);
+        }
+
+        if (!EntitySchema.ContextNamePattern.IsMatch(name))
+        {
+            return Result<Planned>.Fail(new HearthError(ErrorCode.ValidationFailed, $"A context name is dotted lowerCamel, such as outfit.accent, and \"{name}\" is not.", PathOf(entity))
+                .WithDetail("expected", "a dotted lowerCamel name").WithDetail("found", name));
+        }
+
+        if (value is null)
+        {
+            return new Planned { Kind = OpKind.SetField, Target = entity, FieldId = EntitySchema.ContextField, Key = name };
+        }
+
+        if (value is RawValue)
+        {
+            return Result<Planned>.Fail(new HearthError(ErrorCode.ValidationFailed, $"A context value carries its own type, and raw data has none.", $"{PathOf(entity)}/context.{name}")
+                .WithDetail("expected", "a typed value").WithDetail("found", "raw data"));
+        }
+
+        foreach (var target in Targets(value))
+        {
+            // A reference may name a resident of the session or an element of the world; the type travels with the value, so either is accepted here.
+            if (!_residents.ContainsKey(new ResidentId(target)) && !Exists(target))
+            {
+                return Result<Planned>.Fail(new HearthError(ErrorCode.NotFound, $"Relation target {target.ToShortString()} does not exist.", $"{PathOf(entity)}/context.{name}"));
+            }
+        }
+
+        return new Planned { Kind = OpKind.SetField, Target = entity, FieldId = EntitySchema.ContextField, Value = value, Key = name };
+    }
+
+    /// <summary>The context map as a write of one name leaves it: the other names as they are, this one set or gone.</summary>
+    private static MapValue WithContext(MapValue current, string name, Value? value)
+    {
+        var entries = current.Entries.Where(pair => pair.Key != name).ToList();
+        if (value is not null)
+        {
+            entries.Add(new(name, new RawValue(value.ToJson())));
+        }
+
+        return new MapValue(entries);
+    }
+
+    /// <summary>The context values an entity provides, by name, as the kernel keeps them: each in its tagged form.</summary>
+    public IReadOnlyList<KeyValuePair<string, RawValue>> ContextOf(ElementId entity) =>
+        _entities.GetValueOrDefault(entity)?.Fields.Get<MapValue>(EntitySchema.ContextField)?.Entries.Select(static pair => new KeyValuePair<string, RawValue>(pair.Key, (RawValue)pair.Value)).ToArray()
+        ?? [];
+
+    /// <summary>The context value an entity provides under a name, in its tagged form, or null when it provides none.</summary>
+    public RawValue? ContextValue(ElementId entity, string name) =>
+        _entities.GetValueOrDefault(entity)?.Fields.Get<MapValue>(EntitySchema.ContextField) is { } map
+            ? map.Entries.Where(pair => pair.Key == name).Select(static pair => (RawValue?)pair.Value).FirstOrDefault()
+            : null;
+
+    /// <summary>
+    /// The entity whose context provides a name to what hangs under <paramref name="from"/>: the
+    /// nearest that provides it, itself first. An entity whose scope is closed ends the walk after
+    /// its own values. Empty when nothing provides the name.
+    /// </summary>
+    public ElementId ContextProvider(ElementId from, string name)
+    {
+        var current = from;
+        var guard = 0;
+        while (!current.IsEmpty && _entities.TryGetValue(current, out var entity) && guard++ < 1024)
+        {
+            if (ContextValue(current, name) is not null)
+            {
+                return current;
+            }
+
+            if (entity.Fields.Get<BoolValue>(EntitySchema.ContextClosedField)?.Item == true)
+            {
+                return ElementId.Empty;
+            }
+
+            current = entity.Parent;
+        }
+
+        return ElementId.Empty;
     }
 
     private Result CheckWritable(ElementId target, Resident actor, LayerId layer)
@@ -1073,7 +1185,9 @@ public sealed class World
             {
                 var fields = FieldsOf(item.Target)!;
                 var before = fields.Get(item.FieldId);
-                var after = item.Value!;
+
+                // A context value merges with the other names here, at execution, so two provides in one tick both land.
+                var after = item.Key is { } name ? WithContext(before as MapValue ?? MapValue.Empty, name, item.Value) : item.Value!;
                 if (Equals(before, after))
                 {
                     return 0;

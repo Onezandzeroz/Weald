@@ -166,6 +166,8 @@ flowchart TB
 
 **Cycles.** A signal cycle fails to compile unless a delay breaks it: `previous(x)`, `delay(x, t)` or `sample(x)`. Event recursion is bounded by fuel.
 
+**Context values bind at intake.** A `use` is one edge from the entity that provides the name to every node that reads it, so a change in that entity's context marks the readers dirty and nothing else does. After each intake, and before anything evaluates, every use whose provider appeared, moved or disappeared is bound again; a change made outside the loop is settled by the next tick. An idle tick scans nothing. See [context values](12-values-bridges-and-extensions.md#context-values).
+
 **Latency classes.** A signal read is immediate. A handler's writes land at the end of the tick, so other residents never see a half-finished state. A `stream` state replicates on the lossy channel at a declared rate.
 
 **Determinism.** The simulation runs on a fixed 60 Hz tick. Events process in a defined order. Randomness is seeded per Ember and time is virtual. State plus chronicle replays exactly, which is what makes the time-scrubbing debugger possible.
@@ -188,7 +190,7 @@ The inspector shows each Ember's cost: microseconds per tick, evaluations per ti
 
 ## Nothing fails silently
 
-Expressions return a typed result. Division by zero, a missing target, a denied capability and a dormant dependency each produce an error with a code, a message and a source span. An unhandled error lands on the Ember's status, in its owner's feed and in the chronicle. Handlers may write `try { ... } recover (e) { ... }`. The impulse that stops without a word does not exist.
+Expressions return a typed result. Division by zero, a missing target, a denied capability and a dormant dependency each produce an error with a code, a message and a source span. An unhandled error lands on the Ember's status, in its owner's feed and in the chronicle. Handlers may write `try { ... } recover (e) { ... }`. Nothing runs on a value that is not there: a chunk that reads a context value no provider gives fails with `context.missing`, and a signal that reads a signal whose last evaluation failed fails with an error that carries the cause, instead of computing on a zero that was never a value. The impulse that stops without a word does not exist.
 
 ## Testing
 

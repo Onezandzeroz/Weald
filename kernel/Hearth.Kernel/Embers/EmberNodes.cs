@@ -15,7 +15,10 @@ internal abstract class EmberNode(string name, EmberInstance ember, IReadOnlyLis
     protected EmberInstance Ember { get; } = ember;
 
     /// <summary>What the node's chunks read.</summary>
-    protected IReadOnlyList<Read> Inputs { get; } = inputs;
+    internal IReadOnlyList<Read> Inputs { get; } = inputs;
+
+    /// <summary>True once the node holds a value: it has evaluated without failing. A node whose input has none does not run.</summary>
+    internal abstract bool HasValue { get; }
 
     protected Result<Slot> Run(Chunk chunk)
     {
@@ -72,6 +75,8 @@ internal sealed class ProgramNode : EmberNode
     }
 
     public Slot Output => _last;
+
+    internal override bool HasValue => _has;
 
     protected override void Evaluate()
     {
@@ -133,6 +138,9 @@ internal sealed class DelayNode : EmberNode
 
     /// <summary>The tick in which fields were last handed to this node as of the tick before. They are handed over once a tick, however many chunks it runs.</summary>
     internal ulong HandedTick { get; set; } = ulong.MaxValue;
+
+    /// <summary>True once the node has run. Its first output may be nothing, which reads as zero: the input it delays on had no value a tick ago.</summary>
+    internal override bool HasValue => _started;
 
     public DelayNode(CompiledDelay delay, EmberInstance ember) : base($"{ember.Program.Source.Name}.{delay.Spec.Name}", ember, delay.Reads)
     {

@@ -1,0 +1,17 @@
+pack hearth.outfits
+
+ember JacketTrim {
+  input trim: Bool = true
+
+  provide outfit.collar: Color = #2a4d69
+  provide world.rules.maxSpeed: Float = 3.5
+
+  signal accent: Color = use outfit.accent
+  signal speed: Float = use world.rules.maxSpeed
+
+  test "reads what is provided, and what it provides itself" {
+    given outfit.accent = #2a4d69
+    when advance(0.1 s)
+    expect accent == #2a4d69, speed == 3.5
+  }
+}

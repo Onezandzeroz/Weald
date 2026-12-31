@@ -217,6 +217,38 @@ public sealed class ReactiveGraph
             : 0;
 
     /// <summary>
+    /// Wires a field read a node found after it was added, as when the provider of a context value it
+    /// reads appears. Topology does not change: a field is an edge from the world, not from a node.
+    /// </summary>
+    public void Watch(SignalNode node, FieldRef field)
+    {
+        if (!_byField.TryGetValue(field, out var readers))
+        {
+            readers = [];
+            _byField[field] = readers;
+        }
+
+        if (readers.Contains(node))
+        {
+            return;
+        }
+
+        node.Watch(field);
+        readers.Add(node);
+    }
+
+    /// <summary>Unwires a field read a node no longer makes, so a change in that field no longer marks it dirty.</summary>
+    public void Unwatch(SignalNode node, FieldRef field)
+    {
+        if (_byField.TryGetValue(field, out var readers))
+        {
+            readers.Remove(node);
+        }
+
+        node.Forget(field);
+    }
+
+    /// <summary>
     /// Called once at the start of every tick. Delay edges do not propagate dirty marks, so their
     /// readers are marked here, which is the moment the previous tick's values become current. The
     /// readers were queued as their sources changed during the previous tick, so a tick in which no

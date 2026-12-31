@@ -84,6 +84,12 @@ public abstract class SignalNode
 
     protected void Reads(ElementId holder, int fieldId) => _fields.Add(new FieldRef(holder, fieldId));
 
+    /// <summary>A field read found after the node was built, as when the provider of a context value it reads moves. The graph wires it.</summary>
+    internal void Watch(FieldRef field) => _fields.Add(field);
+
+    /// <summary>Drops a field read that no longer applies.</summary>
+    internal void Forget(FieldRef field) => _fields.Remove(field);
+
     /// <summary>Recomputes the value from its inputs. Called at most once per evaluation pass while dirty.</summary>
     protected abstract void Evaluate();
 

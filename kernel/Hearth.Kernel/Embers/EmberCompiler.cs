@@ -55,6 +55,12 @@ public sealed class CompiledEmber
 
     public required IReadOnlyList<CompiledDrive> Drives { get; init; }
 
+    /// <summary>The context values the Ember provides to what hangs under its entity, each posted to it whenever it changes.</summary>
+    public required IReadOnlyList<CompiledProvide> Provides { get; init; }
+
+    /// <summary>The context values the Ember reads, each bound to the nearest provider above its entity when the Ember attaches.</summary>
+    public required IReadOnlyList<ContextUse> Uses { get; init; }
+
     /// <summary>The Ember's functions, in the order compiled code calls them by number.</summary>
     public required IReadOnlyList<CompiledFunction> Functions { get; init; }
 
@@ -182,7 +188,7 @@ public static class EmberCompiler
     /// </summary>
     private abstract record RawStep(SourceSpan At);
 
-    private sealed record RawGiven(IReadOnlyList<(Variable Variable, TExpr Value)> Settings, SourceSpan At) : RawStep(At);
+    private sealed record RawGiven(IReadOnlyList<(Variable Variable, TExpr Value)> Settings, IReadOnlyList<(string Name, TExpr Value)> Provides, SourceSpan At) : RawStep(At);
 
     private sealed record RawFire(string? Type, string Event, IReadOnlyList<TExpr> Arguments, SourceSpan At) : RawStep(At);
 
@@ -197,6 +203,7 @@ public static class EmberCompiler
         List<CompiledInitialiser> Initialisers,
         List<CompiledSignal> Signals,
         List<CompiledOutput> Outputs,
+        List<CompiledProvide> Provides,
         List<CompiledDelay> Delays,
         List<CompiledDrive> Drives,
         List<CompiledFunction> Functions,
@@ -234,6 +241,12 @@ public static class EmberCompiler
         private readonly Dictionary<string, IReadOnlyList<Stmt>> _functionBodies = new(StringComparer.Ordinal);
 
         private readonly List<HandlerSignature> _handlers = [];
+
+        /// <summary>Each context value the Ember reads, by name, in the order it first reads them. A use takes the type of the place it is written, which persists across the passes as a parameter's does.</summary>
+        private readonly Dictionary<string, ContextUse> _uses = new(StringComparer.Ordinal);
+
+        /// <summary>The context values the Ember provides, by name, with their declared types.</summary>
+        private readonly Dictionary<string, (ProvideDecl Decl, FieldType Type)> _provides = new(StringComparer.Ordinal);
 
         private readonly Dictionary<TestDecl, IReadOnlyList<Span>> _testLines = [];
 
@@ -360,6 +373,25 @@ public static class EmberCompiler
                 _testLines[decl] = TestLines(decl);
             }
 
+            // A provide is typed like a declared value, and its name is a context name.
+            foreach (var decl in ember.Provides)
+            {
+                if (!EntitySchema.ContextNamePattern.IsMatch(decl.Name))
+                {
+                    return Result<CompiledEmber>.Fail(Fault($"A context name is dotted lowerCamel, such as outfit.accent, and \"{decl.Name}\" is not.", Source.Of(decl.At), "a dotted lowerCamel name", decl.Name));
+                }
+
+                if (!TypeCatalog.TryParse(decl.Type, out var type) || type.Kind == FieldKind.Raw)
+                {
+                    return Result<CompiledEmber>.Fail(Fault($"{decl.Name} is provided as \"{decl.Type}\", which is not a type a context value can carry: it has no type of its own to travel with.", Source.Of(decl.At), "a type of the catalogue", decl.Type));
+                }
+
+                if (!_provides.TryAdd(decl.Name, (decl, type)))
+                {
+                    return Result<CompiledEmber>.Fail(Fault($"{decl.Name} is provided twice in this Ember.", Source.Of(decl.At), "a name provided once", decl.Name));
+                }
+            }
+
             var result = Check(inferring: false);
             if (result.IsError)
             {
@@ -385,6 +417,22 @@ public static class EmberCompiler
                 }
             }
 
+            // A use is typed by the place it is written. One that nothing shows has no type to read at.
+            var open = _uses.Values.FirstOrDefault(static u => u.Type is null);
+            if (open is not null)
+            {
+                return Result<CompiledEmber>.Fail(Fault($"Nothing shows the type of \"{open.Name}\": a use takes the type of the place it is written. Give it one, as var accent: Colour := use {open.Name}.", open.At, "a place with a type", $"use {open.Name}"));
+            }
+
+            // What the Ember provides for itself it must read at the type it provides it.
+            foreach (var use in _uses.Values)
+            {
+                if (_provides.TryGetValue(use.Name, out var own) && !TypeCatalog.Widens(own.Type, use.Type!))
+                {
+                    return Result<CompiledEmber>.Fail(Fault($"\"{use.Name}\" is provided as a {TypeCatalog.NameOf(own.Type)} here and read as a {TypeCatalog.NameOf(use.Type!)} at line {use.BoundAt?.Line}.", Source.Of(own.Decl.At), TypeCatalog.NameOf(own.Type), TypeCatalog.NameOf(use.Type!)));
+                }
+            }
+
             var bodies = result.Value;
             var schema = EmberSchema.Build(ember, _types, _constants, status.FieldId);
             var valid = SchemaRules.Validate(schema);
@@ -403,7 +451,9 @@ public static class EmberCompiler
                 Initialisers = bodies.Initialisers,
                 Signals = bodies.Signals,
                 Outputs = bodies.Outputs,
+                Provides = bodies.Provides,
                 Delays = bodies.Delays,
+                Uses = _uses.Values.OrderBy(static u => u.Index).ToArray(),
                 Drives = bodies.Drives,
                 Functions = bodies.Functions,
                 Handlers = bodies.Handlers,
@@ -423,7 +473,29 @@ public static class EmberCompiler
         private int BoundCount() =>
             _functions.Values.Sum(static f => f.Parameters.Count(static p => p.Type is not null))
             + _handlers.Sum(static h => h.Parameter?.Type is not null ? 1 : 0)
-            + _fixtures.Values.Sum(static f => f.Values.Count(static l => l.Type is not null));
+            + _fixtures.Values.Sum(static f => f.Values.Count(static l => l.Type is not null))
+            + _uses.Values.Count(static u => u.Type is not null);
+
+        /// <summary>
+        /// The Ember's use of a context value by that name, declared on first use at the next slot of
+        /// its frame. A use's name is a context name.
+        /// </summary>
+        private Result<ContextUse> Use(string name, SourceSpan at)
+        {
+            if (_uses.TryGetValue(name, out var known))
+            {
+                return known;
+            }
+
+            if (!EntitySchema.ContextNamePattern.IsMatch(name))
+            {
+                return Result<ContextUse>.Fail(Fault($"A context name is dotted lowerCamel, such as outfit.accent, and \"{name}\" is not.", at, "a dotted lowerCamel name", name));
+            }
+
+            var use = new ContextUse(name, at, _variables.Count + _uses.Count);
+            _uses[name] = use;
+            return use;
+        }
 
         /// <summary>
         /// Marks every function that writes or emits, counting the functions it calls: a function is
@@ -515,7 +587,7 @@ public static class EmberCompiler
             }
 
             var name = _ember.Name;
-            var checker = new ExpressionChecker(_variables, Scope(inferring, expressionsOnly: true));
+            var checker = new ExpressionChecker(_variables, Scope(inferring, expressionsOnly: true), context: Use);
 
             // Defaults. A param's is a constant; an input's or a state's may read params, inputs and states.
             var initialisers = new List<(string Name, TExpr Tree)>();
@@ -590,6 +662,20 @@ public static class EmberCompiler
                 outputs.Add(new CompiledOutput(decl.Name, _fieldIds[decl.Name], _types[decl.Name], ChunkCompiler.Compile(tree.Value, $"{name}.{decl.Name}"), Reads.Distinct(tree.Value)));
             }
 
+            // A provide is derived like an output: it may read what an output may, and posts to the Ember's entity when it changes.
+            var provides = new List<CompiledProvide>();
+            foreach (var (declared, (decl, type)) in _provides)
+            {
+                var expression = Parse(decl.Default!, decl.TextAt!.Value);
+                var tree = expression.IsError ? Result<TExpr>.Fail(expression.Error!) : checker.CheckAs(expression.Value, type);
+                if (tree.IsError)
+                {
+                    return Result<Bodies>.Fail(tree.Error!);
+                }
+
+                provides.Add(new CompiledProvide(declared, type, ChunkCompiler.Compile(tree.Value, $"{name}.provide {declared}"), Reads.Distinct(tree.Value), Source.Of(decl.At)));
+            }
+
             // A signal cycle with no delay primitive on it never settles, so it is refused here, naming the line of each.
             var cycle = FindCycle(signals.Select(s => (s.Name, s.Reads, lines[s.Name])).Concat(outputs.Select(o => (o.Name, o.Reads, lines[o.Name]))));
             if (cycle is not null)
@@ -645,7 +731,7 @@ public static class EmberCompiler
                     scope.AddParameter(parameter);
                 }
 
-                var statements = new StatementChecker(_variables, scope, new ExpressionChecker(_variables, scope), signature).Check(_functionBodies[signature.Name]);
+                var statements = new StatementChecker(_variables, scope, new ExpressionChecker(_variables, scope, context: Use), signature).Check(_functionBodies[signature.Name]);
                 if (statements.IsError)
                 {
                     return Result<Bodies>.Fail(statements.Error!);
@@ -679,7 +765,7 @@ public static class EmberCompiler
 
                     // A guard is an expression of the handler's parameters: it may call only a pure function.
                     scope.ExpressionsOnly = true;
-                    var checkedGuard = new ExpressionChecker(_variables, scope).Check(expression.Value);
+                    var checkedGuard = new ExpressionChecker(_variables, scope, context: Use).Check(expression.Value);
                     scope.ExpressionsOnly = false;
                     if (checkedGuard.IsError)
                     {
@@ -700,7 +786,7 @@ public static class EmberCompiler
                     return Result<Bodies>.Fail(body.Error!);
                 }
 
-                var statements = new StatementChecker(_variables, scope, new ExpressionChecker(_variables, scope), null).Check(body.Value);
+                var statements = new StatementChecker(_variables, scope, new ExpressionChecker(_variables, scope, context: Use), null).Check(body.Value);
                 if (statements.IsError)
                 {
                     return Result<Bodies>.Fail(statements.Error!);
@@ -722,7 +808,7 @@ public static class EmberCompiler
                 tests.Add(test.Value);
             }
 
-            return new Bodies(compiledInitialisers, signals, outputs, delays, drives, functions, handlers, tests);
+            return new Bodies(compiledInitialisers, signals, outputs, provides, delays, drives, functions, handlers, tests);
         }
 
         private Result<CompiledTest> Test(TestDecl decl, bool inferring)
@@ -733,7 +819,7 @@ public static class EmberCompiler
             }
 
             var scope = Scope(inferring, expressionsOnly: true);
-            var checker = new ExpressionChecker(_variables, scope);
+            var checker = new ExpressionChecker(_variables, scope, context: Use);
             var raw = new List<RawStep>();
             var positions = _testLines[decl];
             for (var i = 0; i < decl.Lines.Count; i++)
@@ -772,8 +858,31 @@ public static class EmberCompiler
                         }
 
                         var settings = new List<(Variable Variable, TExpr Value)>();
+                        var provided = new List<(string Name, TExpr Value)>();
                         foreach (var (target, expr) in given.Values)
                         {
+                            // A dotted name is a context value the test provides on the Ember's entity, as an ancestor would. The Ember reads it at the type it uses it.
+                            if (target.Contains('.', StringComparison.Ordinal))
+                            {
+                                if (!_uses.TryGetValue(target, out var use))
+                                {
+                                    return Result<CompiledTest>.Fail(Fault($"{target} is provided here, and nothing in this Ember reads it: a test provides what a use reads.", Source.Of(expr.At), "a name this Ember uses", target));
+                                }
+
+                                if (use.Type is { } readAs)
+                                {
+                                    var read = checker.CheckAs(expr, readAs);
+                                    if (read.IsError)
+                                    {
+                                        return Result<CompiledTest>.Fail(read.Error!);
+                                    }
+
+                                    provided.Add((target, read.Value));
+                                }
+
+                                continue;
+                            }
+
                             if (!_byName.TryGetValue(target, out var variable))
                             {
                                 return Result<CompiledTest>.Fail(Fault($"\"{target}\" is not declared in this Ember.", Source.Of(expr.At), "a param, an input or a state", target));
@@ -799,7 +908,7 @@ public static class EmberCompiler
                             settings.Add((variable, value.Value));
                         }
 
-                        raw.Add(new RawGiven(settings, at));
+                        raw.Add(new RawGiven(settings, provided, at));
                         break;
                     }
 
@@ -961,7 +1070,7 @@ public static class EmberCompiler
 
             var steps = raw.Select(step => (TStep)(step switch
             {
-                RawGiven g => new TGiven(g.Settings.Select(s => (s.Variable, Expression(s.Value))).ToArray(), g.At),
+                RawGiven g => new TGiven(g.Settings.Select(s => (s.Variable, Expression(s.Value))).ToArray(), g.Provides.Select(p => (p.Name, Expression(p.Value))).ToArray(), g.At),
                 RawFire f => new TFire(f.Type, f.Event, f.Arguments.Select(Expression).ToArray(), f.At),
                 RawCall c => new TCallStep(c.Function, c.Arguments.Select(Expression).ToArray(), c.At),
                 RawAdvance advance => new TAdvance(advance.Ticks, advance.At),

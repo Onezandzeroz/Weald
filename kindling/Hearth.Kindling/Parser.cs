@@ -46,6 +46,9 @@ public static class Parser
 
     private static readonly Regex EventLine = new(@"^([a-z][A-Za-z0-9_]*)\s*(?:\((.*)\))?$", RegexOptions.Compiled);
 
+    /// <summary>`outfit.accent: Colour = #2a4d69`: a dotted lowerCamel name, then a type, then the value it provides.</summary>
+    private static readonly Regex ProvideLine = new(@"^([a-z][A-Za-z0-9_]*(?:\.[a-z][A-Za-z0-9_]*)*)\s*:\s*([A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*)\s*=\s*(.+)$", RegexOptions.Compiled);
+
     /// <summary>`Knock.pressed` or `Proximity.residentLeft` (a component's event: an UpperCamel source, then a lowerCamel event) or `rung` (one of this Ember's own events, lowerCamel). Groups: source, its event, a local event, the parameter.</summary>
     private static readonly Regex HandlerHead = new(@"^(?:([A-Z][A-Za-z0-9_]*)\.([A-Za-z][A-Za-z0-9_]*)|([a-z][A-Za-z0-9_]*))\s*(?:\(\s*([a-z][A-Za-z0-9_]*)\s*\))?$", RegexOptions.Compiled);
 
@@ -257,6 +260,27 @@ public static class Parser
                     break;
                 }
 
+                case "provide":
+                {
+                    var m = ProvideLine.Match(rest);
+                    if (!m.Success)
+                    {
+                        return Bad(at, "A provide is `provide name: Type = value`, and its name may be dotted: outfit.accent.", "provide name: Type = value", rest);
+                    }
+
+                    if (CheckUnique(m.Groups[1].Value) is { } clash)
+                    {
+                        return new EmberResult(null, i + 1, clash);
+                    }
+
+                    ember.Provides.Add(new ProvideDecl(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value.Trim(), at)
+                    {
+                        TextAt = Column(lines[i], m.Groups[3].Value.Trim(), at),
+                    });
+                    Flush(ember, comments, m.Groups[1].Value);
+                    break;
+                }
+
                 case "event":
                 {
                     var m = EventLine.Match(rest);
@@ -373,7 +397,7 @@ public static class Parser
                 }
 
                 default:
-                    return Bad(at, $"\"{keyword}\" does not start a declaration. Expected needs, implements, param, input, output, event, state, signal, drive, on, fun, test or shape.", "a declaration keyword", keyword);
+                    return Bad(at, $"\"{keyword}\" does not start a declaration. Expected needs, implements, param, input, output, provide, event, state, signal, drive, on, fun, test or shape.", "a declaration keyword", keyword);
             }
 
             i++;

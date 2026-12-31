@@ -32,7 +32,7 @@ A context value is a typed value that an entity or a Prototype provides to its d
 
 ```
 entity Body {
-  provide outfit.accent: Colour = #2a4d69
+  provide outfit.accent: Color = #2a4d69
 }
 ```
 
@@ -40,7 +40,7 @@ Any descendant reads it with `use`:
 
 ```
 ember JacketTrim {
-  signal accent: Colour = use outfit.accent
+  signal accent: Color = use outfit.accent
   drive Trim.tint := accent
 }
 ```
@@ -63,12 +63,16 @@ Three scopes exist by default [Hearth design]:
 
 Dotted names form namespaces: `body.clothing.accent`, `world.rules.maxSpeed`.
 
+**As built, 2026-12-31 (Phase 1, slice 1).** A context value is a field of the entity: `core.entity` 1.1 carries `context`, a map from a dotted lowerCamel name to a tagged value, and `contextClosed`. `ProvideContext` and `DropContext` go through the front door and merge per name at execution, so two provides in one change set both land. In Kindling, `provide name: Type = expression` is a declaration of the Ember and lands on its own entity whenever the expression changes; `use name` takes the type of the place it is written, and the binding checks the provider's value against that type when the Ember attaches (an `Int` widens to a `Float`). `use` binds to the nearest provider above the Ember's entity, itself first, as one edge in the reactive graph, and binds again after each intake when a provider appeared, moved or disappeared. A use with no provider is `context.missing` on the Ember's dormant list and in the chronicle; what reads it waits, and a body that reads it raises the same error. An entity whose `contextClosed` is true is a closed scope: the walk ends after its own values. A default that reads a use is evaluated once, when the Ember attaches. The grammar is in [the Kindling spec](../../specs/kindling/README.md).
+
+Not built yet: a stable id per name (a name is a string today), the three scopes as anything more than the first segment of a name, reparenting (so a use never moves for that reason), and a linter pass over a whole world before a session runs; today the report comes when each Ember attaches.
+
 **Modular content.** A Prototype declares sockets where instances add content. A module uses the body's context through `use`, so a jacket fits any body that provides the expected names. The override pattern runs the other way: a module provides a value that a base uses with a default, so removing the module leaves the default standing. This supports the modular content pattern Resonite's wiki documents; the races cannot happen because resolution is a graph edge ([report 10](../07-appendix/research-reports/10-resonite-feature-inventory.md), [Verified]).
 
 | | Resonite dynamic variables | Context values [Hearth design] |
 |---|---|---|
-| Typing | Declared per component; same name and type sync together | Declared on the provider; the use names a type and the linter checks the match |
-| How binding works | A component traverses up the hierarchy and rebinds on every change | Resolved at bind time as an edge in the reactive core |
+| Typing | Declared per component; same name and type sync together | Declared on the provider; a use takes the type of the place it is written, and the binding checks the match when the Ember attaches |
+| How binding works | A component traverses up the hierarchy and rebinds on every change | Resolved when the Ember attaches and after each intake as an edge in the reactive core; an idle tick scans nothing |
 | Races | Creation, deletion, rename, duplication and reparenting may need delays of two or more updates | Binding settles in the frame the change happens |
 | Naming | Strings with periods as a best-practice pseudo-namespace | Dotted namespaces on stable IDs; rename is a refactor |
 | Default scopes | World, User and Dash spaces | World, body and personal |

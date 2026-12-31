@@ -11,7 +11,7 @@ namespace Hearth.Kindling;
 public static class Printer
 {
     /// <summary>The kinds in the order the specification fixes: needs, implements, param, input, output, event, state, signal, drive, on, fun, test, shape.</summary>
-    private const int KindCount = 13;
+    private const int KindCount = 14;
 
     public static string Print(Pack pack)
     {
@@ -77,24 +77,29 @@ public static class Printer
             sections[4].Add(Value("output", p));
         }
 
+        foreach (var p in ember.Provides)
+        {
+            sections[5].Add(Value("provide", p));
+        }
+
         foreach (var e in ember.Events)
         {
-            sections[5].Add(e.Params.Count == 0 ? $"event {e.Name}" : $"event {e.Name}({string.Join(", ", e.Params)})");
+            sections[6].Add(e.Params.Count == 0 ? $"event {e.Name}" : $"event {e.Name}({string.Join(", ", e.Params)})");
         }
 
         foreach (var s in ember.States)
         {
-            sections[6].Add(Value("state", s));
+            sections[7].Add(Value("state", s));
         }
 
         foreach (var s in ember.Signals)
         {
-            sections[7].Add(Value("signal", s));
+            sections[8].Add(Value("signal", s));
         }
 
         foreach (var d in ember.Drives)
         {
-            sections[8].Add($"drive {d.Target} := {d.Expression}");
+            sections[9].Add($"drive {d.Target} := {d.Expression}");
         }
 
         foreach (var h in ember.Handlers)
@@ -105,10 +110,10 @@ public static class Printer
                 head += $" when {h.Guard}";
             }
 
-            sections[9].Add($"on {head} ->");
+            sections[10].Add($"on {head} ->");
             foreach (var statement in h.Body.Split('\n'))
             {
-                sections[9].Add("  " + statement.Trim());
+                sections[10].Add("  " + statement.Trim());
             }
         }
 
@@ -117,34 +122,34 @@ public static class Printer
             // A function always shows its parameter list, empty or not, so a call site reads the same.
             var parameters = $"({string.Join(", ", f.Params)})";
             var lines = f.Body.Split('\n');
-            sections[10].Add($"fun {f.Name}{parameters} {lines[0].Trim()}");
+            sections[11].Add($"fun {f.Name}{parameters} {lines[0].Trim()}");
             foreach (var continuation in lines.Skip(1))
             {
-                sections[10].Add("  " + continuation.Trim());
+                sections[11].Add("  " + continuation.Trim());
             }
         }
 
         foreach (var t in ember.Tests)
         {
-            sections[11].Add($"test \"{t.Name}\" {{");
+            sections[12].Add($"test \"{t.Name}\" {{");
             foreach (var l in t.Lines)
-            {
-                sections[11].Add("  " + l);
-            }
-
-            sections[11].Add("}");
-        }
-
-        foreach (var s in ember.Shapes)
-        {
-            var parameters = s.Params.Count == 0 ? string.Empty : $"({string.Join(", ", s.Params)})";
-            sections[12].Add($"shape{parameters} {{");
-            foreach (var l in s.Lines)
             {
                 sections[12].Add("  " + l);
             }
 
             sections[12].Add("}");
+        }
+
+        foreach (var s in ember.Shapes)
+        {
+            var parameters = s.Params.Count == 0 ? string.Empty : $"({string.Join(", ", s.Params)})";
+            sections[13].Add($"shape{parameters} {{");
+            foreach (var l in s.Lines)
+            {
+                sections[13].Add("  " + l);
+            }
+
+            sections[13].Add("}");
         }
 
         // Comments are keyed by the declaration they annotate, in source order.
@@ -197,6 +202,8 @@ public static class Printer
         text.Append("}\n");
     }
 
+    private static string Value(string keyword, ProvideDecl p) => $"provide {p.Name}: {p.Type} = {p.Default}";
+
     private static string Value(string keyword, ValueDecl v)
     {
         var text = $"{keyword} {v.Name}: {v.Type}";
@@ -219,8 +226,8 @@ public static class Printer
         var words = line.Split(' ');
         return kind switch
         {
-            2 or 3 or 4 or 6 or 7 when words.Length > 1 => words[1].TrimEnd(':'),
-            5 or 10 when words.Length > 1 => words[1].Split('(')[0],
+            2 or 3 or 4 or 5 or 7 or 8 when words.Length > 1 => words[1].TrimEnd(':'),
+            6 or 11 when words.Length > 1 => words[1].Split('(')[0],
             _ => null,
         };
     }
