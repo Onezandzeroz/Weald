@@ -85,7 +85,7 @@ public class SyntaxTests
         var given = Assert.IsType<GivenStep>(steps[0]);
         Assert.Equal(["locked", "opener"], given.Values.Select(static v => v.Name));
         var when = Assert.IsType<WhenStep>(steps[1]);
-        Assert.Equal("Pressed", when.Call.Name);
+        Assert.Equal("pressed", when.Call.Name);
         Assert.Equal("Knock", Assert.IsType<NameExpr>(when.Call.Receiver).Name);
         Assert.Equal(new Span(37, 25), Assert.IsType<NameExpr>(when.Call.Args[0]).At);
         var expect = Assert.IsType<ExpectStep>(steps[2]);
@@ -99,7 +99,7 @@ public class SyntaxTests
         [
             "1 + 2 * 3", "(1 + 2) * 3", "a - (b - c)", "a - b - c", "-x * y", "-(x + y)", "a or b and not c", "(a or b) and c",
             "not a == b", "not (a and b)", "a < b or c >= d", "a ? b : c ? d : e", "(a ? b : c) ? d : e", "a ? b ? c : d : e",
-            "Knock.Pressed(who, 1 + 2)", "who.displayName", "position.y", "a.b.c(d).e", "#ff8800", "#ff8800c0", "1.5 rad", "120 ms", "95 deg",
+            "Knock.pressed(who, 1 + 2)", "who.displayName", "position.y", "a.b.c(d).e", "#ff8800", "#ff8800c0", "1.5 rad", "120 ms", "95 deg",
             "\"a \\\"quoted\\\" word\"", "1e-3", "use ambient", "sample(a ? 1 : 0)", "a + (b ? c : d)", "(a ? b : c) + d",
         ];
 

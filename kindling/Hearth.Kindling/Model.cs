@@ -125,6 +125,6 @@ public static class Keywords
     {
         "ember", "pack", "param", "input", "output", "event", "state", "signal", "drive", "on", "fun", "test", "shape",
         "needs", "implements", "sync", "when", "given", "expect", "recover", "true", "false", "none", "if", "then", "else",
-        "and", "or", "not", "use", "while", "foreach", "in", "break", "continue", "try", "return", "provide",
+        "and", "or", "not", "use", "while", "foreach", "in", "break", "continue", "try", "return", "provide", "var",
     };
 }

@@ -57,6 +57,18 @@ prints the tick count, the chronicle length, the packet the renderer would recei
 content hash. The hash must equal the one in `corpus/worlds/first-light/world.sha256`; the
 `hearth hash` command prints it for any record.
 
+## Compile and test Kindling
+
+```sh
+dotnet run --project host/Hearth.Host -- kindling test specs/kindling/vectors/door.kindling
+```
+
+The Door is the reference Ember of [`specs/kindling`](specs/kindling/README.md). `kindling test`
+runs its tests headlessly, each in a world of its own, and names the test, the line and the values
+when one fails. `kindling check <file>` compiles an Ember and prints the typed error or what it
+became; `kindling print <file>` parses and prints canonically; `kindling schema-pack` prints the
+catalogue of types, built-ins and schemas that a model reads before it writes Kindling.
+
 ## Join a world as an agent
 
 ```sh

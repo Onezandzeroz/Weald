@@ -241,8 +241,12 @@ internal sealed class SyntaxParser
                         return Result<Stmt>.Fail(body.Error!);
                     }
 
+                    // A `recover` may sit on the next line, as an `else` does. When nothing follows, the newlines stay unconsumed.
+                    var afterBody = _index;
+                    SkipNewlines();
                     if (!TakeKeyword("recover"))
                     {
+                        _index = afterBody;
                         return Result<Stmt>.Fail(Error("A try ends with recover (e) { ... }.", "recover"));
                     }
 
@@ -280,12 +284,47 @@ internal sealed class SyntaxParser
                 case "continue":
                     _index++;
                     return new ContinueStmt(head.At);
+                case "var":
+                {
+                    _index++;
+                    if (Current.Kind != TokenKind.Identifier || char.IsUpper(Current.Text[0]))
+                    {
+                        return Result<Stmt>.Fail(Error("var names a local: var total := 0.", "a name"));
+                    }
+
+                    var name = Current.Text;
+                    _index++;
+                    string? type = null;
+                    if (TakeOp(":"))
+                    {
+                        type = TypeName();
+                        if (type is null)
+                        {
+                            return Result<Stmt>.Fail(Error("A local's type follows its colon: var total: Int := 0.", "a type"));
+                        }
+                    }
+
+                    if (!TakeOp(":=") && !(type is not null && TakeOp("=")))
+                    {
+                        return Result<Stmt>.Fail(Error("A local is given its first value with :=.", ":="));
+                    }
+
+                    var first = Expression();
+                    return first.IsError ? Result<Stmt>.Fail(first.Error!) : new VarStmt(name, type, first.Value, head.At);
+                }
             }
+        }
+
+        if (IsOp("{"))
+        {
+            // Statements in their own braces, as a block in the middle of a body.
+            var bare = Block();
+            return bare.IsError ? Result<Stmt>.Fail(bare.Error!) : bare.Value;
         }
 
         if (head.Kind != TokenKind.Identifier)
         {
-            return Result<Stmt>.Fail(Error("A statement writes with :=, calls, or starts with if, while, foreach, try, return, break or continue.", "a statement"));
+            return Result<Stmt>.Fail(Error("A statement writes with :=, calls, or starts with if, while, foreach, try, var, return, break or continue.", "a statement"));
         }
 
         var target = Postfix();
@@ -303,6 +342,26 @@ internal sealed class SyntaxParser
         return target.Value is CallExpr call
             ? new CallStmt(call, head.At)
             : Result<Stmt>.Fail(Error($"\"{Path(target.Value)}\" stands alone: write it with := or call it with ( ).", ":= or ("));
+    }
+
+    /// <summary>A type name as written: <c>Int</c>, or <c>Hearth.Color</c>. Null when the next tokens are not one.</summary>
+    private string? TypeName()
+    {
+        if (Current.Kind != TokenKind.Identifier)
+        {
+            return null;
+        }
+
+        var text = Current.Text;
+        _index++;
+        while (IsOp(".") && _tokens[_index + 1].Kind == TokenKind.Identifier)
+        {
+            _index++;
+            text += "." + Current.Text;
+            _index++;
+        }
+
+        return text;
     }
 
     private static string Path(Expr expr) => expr switch

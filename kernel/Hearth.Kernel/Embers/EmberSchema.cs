@@ -15,9 +15,9 @@ public static class EmberSchema
 {
     public const int Major = 1;
 
-    public static Schema Build(Ember ember, IReadOnlyDictionary<string, FieldType> types, IReadOnlyDictionary<string, Value> constants)
+    public static Schema Build(Ember ember, IReadOnlyDictionary<string, FieldType> types, IReadOnlyDictionary<string, Value> constants, int statusFieldId)
     {
-        var ids = StableIds(ember, ember.Params.Concat(ember.Inputs).Concat(ember.Outputs).Concat(ember.States).Select(static d => d.Name), ember.Events.Select(static e => e.Name));
+        var ids = StableIds(ember, ember.Params.Concat(ember.Inputs).Concat(ember.Outputs).Concat(ember.States).Select(static d => d.Name).Append(EmberCompiler.StatusName), ember.Events.Select(static e => e.Name));
         var hints = ember.Comments.Where(static c => c.Declaration is not null).GroupBy(static c => c.Declaration!, StringComparer.Ordinal)
             .ToDictionary(static g => g.Key, static g => string.Join(" ", g.Select(static c => c.Comment.Text.TrimStart('/', ' '))), StringComparer.Ordinal);
 
@@ -34,6 +34,14 @@ public static class EmberSchema
                 Hint = hints.TryGetValue(decl.Name, out var hint) ? hint : null,
                 Relation = type.Kind == FieldKind.Ref ? new RelationDecl(RelationKind.Link, Cardinality.One, OnTargetRemoved.Clear) : null,
             };
+        }).Append(new FieldDef
+        {
+            Id = statusFieldId,
+            Name = EmberCompiler.StatusName,
+            Type = FieldType.String,
+            Default = new StringValue(string.Empty),
+            Replication = ReplicationPolicy.None,
+            Hint = "The Ember's status. An unhandled error lands on it.",
         }).ToArray();
 
         var events = ember.Events.Select(decl => new PortDef

@@ -212,7 +212,8 @@ public sealed class TickLoop
             events += Handlers.RunAll(errors, DefaultFuel);
 
             iterations++;
-            if (_pending.Count == 0 || iterations >= IterationCap)
+            // A handler that emitted wakes more handlers: they run in this tick too, until the place is quiet or the cap is met.
+            if ((_pending.Count == 0 && Handlers.Count == 0) || iterations >= IterationCap)
             {
                 if (_pending.Count != 0)
                 {
@@ -220,6 +221,14 @@ public sealed class TickLoop
                         $"Tick {World.Tick} re-entered intake {iterations} times and still had {_pending.Count} pending write(s). They were dropped so the session goes on.",
                         null, null, new Dictionary<string, string> { ["cap"] = IterationCap.ToString(), ["dropped"] = _pending.Count.ToString() }));
                     _pending.Clear();
+                }
+
+                if (Handlers.Count != 0)
+                {
+                    errors.Add(new HearthError(ErrorCode.IterationCapExceeded,
+                        $"Tick {World.Tick} ran handlers {iterations} times over and still had {Handlers.Count} queued. They were dropped so the session goes on.",
+                        null, null, new Dictionary<string, string> { ["cap"] = IterationCap.ToString(), ["dropped"] = Handlers.Count.ToString() }));
+                    Handlers.Clear();
                 }
 
                 break;

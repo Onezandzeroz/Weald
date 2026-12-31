@@ -81,6 +81,9 @@ public sealed record TryStmt(BlockStmt Body, string ErrorName, BlockStmt Recover
 
 public sealed record ReturnStmt(Expr? Value, Span At) : Stmt(At);
 
+/// <summary>Declares a local of the body with its first value: <c>var total := 0</c>, or <c>var total: Int := 0</c> with its type written.</summary>
+public sealed record VarStmt(string Name, string? Type, Expr Value, Span At) : Stmt(At);
+
 public sealed record BreakStmt(Span At) : Stmt(At);
 
 public sealed record ContinueStmt(Span At) : Stmt(At);
@@ -218,6 +221,15 @@ public static class Syntax
                     _text.Append(pad).Append("} recover (").Append(guard.ErrorName).Append(") {\n");
                     Statements(guard.Recover.Body, indent + 1);
                     _text.Append(pad).Append("}\n");
+                    break;
+                case VarStmt declared:
+                    _text.Append(pad).Append("var ").Append(declared.Name);
+                    if (declared.Type is { } written)
+                    {
+                        _text.Append(": ").Append(written);
+                    }
+
+                    _text.Append(" := ").Append(Expression(declared.Value, 0)).Append('\n');
                     break;
                 case ReturnStmt { Value: { } returned }:
                     _text.Append(pad).Append("return ").Append(Expression(returned, 0)).Append('\n');

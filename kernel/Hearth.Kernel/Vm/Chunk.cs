@@ -1,4 +1,5 @@
 using Hearth.Kernel.Errors;
+using Hearth.Kernel.Ids;
 using Hearth.Kernel.Values;
 
 namespace Hearth.Kernel.Vm;
@@ -77,7 +78,27 @@ public enum OpCode : byte
     /// <summary>Calls a built-in. A is the built-in's number and B is how many arguments it takes off the stack.</summary>
     CallBuiltin,
 
-    /// <summary>Ends the program. A is 1 when a result is on the stack and 0 otherwise.</summary>
+    /// <summary>Pushes a local of the running frame: a parameter, or a caught error. A is the local's number.</summary>
+    LocalGet,
+
+    /// <summary>Stores the top of the stack into a local. A is the local's number.</summary>
+    LocalSet,
+
+    /// <summary>Calls a function of the Ember. A is its number among the Ember's functions and B is how many arguments it takes.</summary>
+    Call,
+
+    /// <summary>Emits one of the Ember's events. A is the port's number and B is how many arguments it carries.</summary>
+    Emit,
+
+    /// <summary>From here to the matching TryPop, an error jumps to A with itself on the stack.</summary>
+    TryPush,
+
+    TryPop,
+
+    /// <summary>Replaces a value with one of its string members: A is 0 for a resident's name, 1 for an error's code, 2 for its message.</summary>
+    MemberS,
+
+    /// <summary>Ends the chunk. A is 1 when a result is on the stack and 0 otherwise. In a function it hands the result to its caller.</summary>
     Return,
 }
 
@@ -98,6 +119,9 @@ public enum BuiltIn : byte
     Color,
     Log,
     Advance,
+
+    /// <summary>Joins two strings.</summary>
+    Concat,
 }
 
 public readonly record struct Instruction(OpCode Code, int A, int B);
@@ -117,6 +141,9 @@ public sealed class Chunk
 
     public required int MaxStack { get; init; }
 
+    /// <summary>How many locals a run of this chunk keeps: its parameters and the errors its recover blocks catch.</summary>
+    public required int Locals { get; init; }
+
     public required IReadOnlyList<double> Floats { get; init; }
 
     public required IReadOnlyList<long> Ints { get; init; }
@@ -129,14 +156,39 @@ public sealed class Chunk
 }
 
 /// <summary>
+/// What an Ember's code does to the world outside its own values. The runtime of the attached Ember
+/// is its host; a chunk that needs no host runs without one.
+/// </summary>
+public interface IEmberHost
+{
+    /// <summary>A line in the host's log and the chronicle.</summary>
+    void Log(string message);
+
+    /// <summary>The display name of a resident of the session.</summary>
+    string NameOf(ElementId resident);
+
+    /// <summary>Emits one of the Ember's events with its arguments.</summary>
+    void Emit(int port, ReadOnlySpan<Slot> arguments);
+}
+
+/// <summary>
 /// The mutable state one Ember instance runs its chunks against: its variables, the outputs of its
-/// reactive nodes, and the session's clock.
+/// reactive nodes, its functions, the host it acts through, and the session's clock.
 /// </summary>
 public sealed class Frame
 {
     public required Slot[] Variables { get; init; }
 
     public required Slot[] Nodes { get; init; }
+
+    /// <summary>The Ember's functions, in the order compiled code calls them by number.</summary>
+    public required IReadOnlyList<Chunk> Functions { get; init; }
+
+    /// <summary>The runtime of the attached Ember. Null for a chunk that logs nothing, names nobody and emits nothing.</summary>
+    public IEmberHost? Host { get; init; }
+
+    /// <summary>The name of the Ember the chunks belong to, which an error names when the position alone does not say.</summary>
+    public string Owner { get; init; } = string.Empty;
 
     /// <summary>The virtual time of the current tick, in seconds since the session started.</summary>
     public double Now { get; set; }
@@ -163,7 +215,11 @@ public sealed class ChunkBuilder
 
     private int _maxDepth;
 
-    public int Depth => _depth;
+    /// <summary>How many locals a run of the chunk keeps. The compiler sets it from the body it checked.</summary>
+    public int Locals { get; set; }
+
+    /// <summary>How deep the stack stands above the chunk's locals. A compiler sets it where a jump lands, so branches count exactly.</summary>
+    public int Depth { get => _depth; set => _depth = value; }
 
     public int Position => _code.Count;
 
@@ -256,6 +312,7 @@ public sealed class ChunkBuilder
         Code = [.. _code],
         Spans = [.. _spans],
         MaxStack = Math.Max(1, _maxDepth + 1),
+        Locals = Locals,
         Floats = _floats.ToArray(),
         Ints = _ints.ToArray(),
         Strings = _strings.ToArray(),

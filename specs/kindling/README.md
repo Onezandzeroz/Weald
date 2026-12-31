@@ -64,7 +64,7 @@ shape       = "shape" , [ "(" , [ ident , { "," , ident } ] , ")" ] , "{" , { sh
 type        = TypeName , { "." , TypeName } ;              (* from the type catalogue below *)
 syncClass   = "local" | "owner" | "keeper" | "stream" ;
 propertyPath = ident , "." , ident , { "." , ident } ;     (* Component.field, or entity.field *)
-sourceEvent = ( TypeName , "." ) , ident ;                 (* Knock.Pressed, or a local event *)
+sourceEvent = ( TypeName , "." ) , ident ;                 (* Knock.pressed, or a local event *)
 
 (* Expressions, loosest binding first. *)
 expression  = conditional ;
@@ -91,12 +91,13 @@ body        = block | statementList ;
 block       = "{" , { statement } , "}" ;
 statementList = statement , { separator , statement } ;     (* an arrow body; one statement per line *)
 separator   = newline | ";" ;
-statement   = if | while | foreach | try | return | break | continue | write | call ;
+statement   = if | while | foreach | try | return | break | continue | declare | write | call ;
 if          = "if" , expression , ( block , [ "else" , ( if | block ) ] | "then" , statement , [ "else" , statement ] ) ;
 while       = "while" , expression , block ;
 foreach     = "foreach" , ident , "in" , expression , block ;
 try         = "try" , block , "recover" , "(" , ident , ")" , block ;
 return      = "return" , [ expression ] ;
+declare     = "var" , ident , [ ":" , type ] , ( ":=" | "=" ) , expression ;   (* a local of the body: typed by its value, or as written *)
 write       = lvalue , ":=" , expression ;
 call        = ( ident | propertyPath ) , "(" , [ arguments ] , ")" ;
 lvalue      = ident | propertyPath ;                        (* state, an output, a local, or status *)
@@ -127,7 +128,14 @@ An Ember with a body compiles to a component schema: each `param`, `input`, `sta
 is a field carrying its policy, and each `event` is an event of the schema. It registers like any
 component, so it attaches, replicates and appears to Threshold, or goes dormant when this build
 does not know it. `status` is an implicit writable of type `String` on every Ember; it starts
-empty, and an unhandled error lands on it.
+empty, may not be declared, and an unhandled error lands on it and in the chronicle, once for each
+distinct message.
+
+`needs` names what the Ember calls outside itself: engine calls such as `audio.play`, or scopes of
+the kernel's catalogue such as `create.promote`. An engine call is met unless the world withholds
+it; a scope is met when the resident attaching the Ember holds it. An Ember with an unmet need
+attaches dormant, with the typed error `PermissionDenied` on record and in the chronicle, and
+nothing in it runs until the need is met.
 
 ## Types with units
 
@@ -186,7 +194,7 @@ Ember. Any other bare name is an error with the span of the read.
 A capitalised name followed by `.` names something outside the Ember, in `Component.field`,
 `Type.event` or `Entity.field`:
 
-- **A sibling component**, resolved by its schema's short name: `Knock.Pressed` is the `Pressed`
+- **A sibling component**, resolved by its schema's short name: `Knock.pressed` is the `Pressed`
   event of the `Knock` component on the same entity. If more than one matches, that is an error
   naming the candidates.
 - **A direct child entity**, resolved by name: `Leaf.rotation` is the `rotation` field of the
@@ -195,6 +203,8 @@ A capitalised name followed by `.` names something outside the Ember, in `Compon
 
 A name that matches nothing yet is a **dormant dependency**: the Ember compiles, reports the
 typed error `Dormant` for that read, and takes no part in simulation until the target appears.
+An event of a component is lowerCamelCase, as every port is: `Knock.pressed`, and
+`Proximity.residentLeft`.
 `x.y` on a reference reads its field (`who.displayName`); `x.y` on a vector, quaternion or
 colour reads a component (`position.y`), and on an error reads its `code` or `message`.
 
@@ -218,7 +228,8 @@ and Forge all read the same list. Version 1 has:
 | `now()` | → `Time` | The session's virtual clock. |
 | `vec(x, y, z)`, `color(r, g, b, a)` | `Float`s → `Vector`, `Color` | |
 | `log(message)` | `String` → nothing | A line in the host's log and the chronicle. |
-| `advance(by)` | `Duration` → nothing | In a test's `when` only: runs the tick loop for `by`. |
+| `advance(by)` | `Duration` → nothing | In a test's `when` only: runs the tick loop for `by`. In a body it is an error. |
+| `"a" + b` | `String`, `String` → `String` | Joins two strings. |
 
 The first four are the **delay primitives**: the only reads that let a signal cycle compile.
 `previous`, `delay` and `sample` break a cycle because their reader is not re-evaluated when the
@@ -242,26 +253,39 @@ the line of each.
    `ember Door` give `hearth.doors.Door`. A name that does not fit the schema name pattern is an
    error at the `ember` line.
 7. Only a `drive` writes a property. A handler or function writes state, an output, `status` or
-   a local of its own Ember; a write to anything else is an error.
+   a local of its own Ember: a parameter, a caught error, or a name declared with `var`. A write
+   to any other name is an error with the span of the write.
 8. A handler's parameter takes the type of its event's parameter. A function's parameter takes
-   the type of its first use. A parameter used at two types is an error naming both.
+   the type of its first use. A parameter used at two types is an error naming both. A parameter
+   whose type no use shows is an error, except a handler's on a sibling's event, which takes the
+   event's type when the Ember attaches.
 9. A call is a function of the Ember, an event emission, or a built-in. Anything else is an
    error with the span of the call.
+10. A signal, an output, a drive, a default or a guard calls only a function that writes nothing
+    and emits nothing, counting the functions it calls.
+11. A handler on one of the Ember's own events needs the event declared. A handler on a sibling's
+    event binds when the Ember attaches; a sibling that is not there yet is a dormant dependency,
+    and the rest of the Ember runs.
+12. Fuel is 10,000 instructions per Ember per tick, checked at every instruction. An Ember that
+    spends it stops with `FuelExhausted`, which no recover block catches. Functions nest at most
+    64 deep, and an Ember emits at most 64 events in a tick.
 
 ## Tests
 
 A `test` runs on a fresh instance of its Ember, with a world of its own:
 
 - `given` sets params, inputs and state by name. A value of a name that is not settable is an error.
-- `when` fires an event (`Knock.Pressed(alice)`), calls a function, or advances virtual time
+- `when` fires an event (`Knock.pressed(alice)`), calls a function, or advances virtual time
   (`advance(0.6 s)`). Events from sibling components are fired by their short name, and the
-  Ember's own events are fired by name as a function call is.
+  Ember's own events are fired by name as a function call is, written with its parentheses:
+  `go()`. Every `when` runs one tick, so a handler's writes have landed by the next `expect`.
 - `expect` holds expressions that must be true, and events that must have been emitted since the
   `when`, as a call: `onOpened(alice)`.
 
 A fixture name such as `alice` is created by the type of the parameter it fills: a `Resident`
 fixture is a resident joined to the test's world. A `test` passes when every `expect` holds after
-every `when` before it; a failure names the test, the line and the values.
+every `when` before it; a failure names the test, the line and the values. `hearth kindling test`
+runs the tests of a file headlessly.
 
 ## Canonical printer
 
@@ -318,3 +342,6 @@ equals the `model` member (or the error equals the `error` member).
 Collection types with declared merge semantics (lists, arrays, dictionaries and bags), context
 values (`provide`, `use` with `context.missing`), bindings between Embers, and a pack's members
 arrive in the rest of Phase 1. Each is added to this grammar without moving what is above.
+
+A handler whose sibling appears after the Ember attached stays dormant until the Ember attaches
+again. An unhandled error reaches the chronicle and the status, not yet its owner's feed.

@@ -73,6 +73,62 @@ public sealed class EmberSite
             .WithDetail("expected", $"a sibling component called {type}, or a child entity named {type}").WithDetail("found", "nothing"));
     }
 
+    /// <summary>
+    /// The event `type.member` of a sibling component: the component, the port's number among the
+    /// schema's events, and the types its parameters carry.
+    /// </summary>
+    public Result<(ElementId Component, int Port, FieldType[] Parameters)> Event(string type, string member)
+    {
+        var owner = World.GetEntity(Entity);
+        if (owner is null)
+        {
+            return Result<(ElementId, int, FieldType[])>.Fail(new HearthError(ErrorCode.NotFound, "The entity this Ember is attached to no longer exists.", $"{type}.{member}")
+                .WithDetail("expected", "an entity").WithDetail("found", "none"));
+        }
+
+        var siblings = owner.Components.Select(id => World.GetComponent(id)).Where(c => c is not null && ShortName(c.SchemaName) == type).Select(static c => c!).ToArray();
+        if (siblings.Length > 1)
+        {
+            return Result<(ElementId, int, FieldType[])>.Fail(new HearthError(ErrorCode.Conflict, $"{siblings.Length} components here are called {type}: {string.Join(", ", siblings.Select(static c => c.Id.ToShortString()))}. Rename all but one.", $"{type}.{member}")
+                .WithDetail("candidates", string.Join(";", siblings.Select(static c => c.Id.ToShortString()))));
+        }
+
+        if (siblings.Length == 0)
+        {
+            return Result<(ElementId, int, FieldType[])>.Fail(new HearthError(ErrorCode.Dormant, $"Nothing here is called {type}: no sibling component has that schema name. The handler waits for it.", $"{type}.{member}")
+                .WithDetail("expected", $"a sibling component called {type}").WithDetail("found", "nothing"));
+        }
+
+        var schema = siblings[0].Schema;
+        if (schema is null)
+        {
+            return Result<(ElementId, int, FieldType[])>.Fail(new HearthError(ErrorCode.Dormant, $"The component {type} is dormant: this build does not know its schema, so nothing reads its events yet.", $"{type}.{member}"));
+        }
+
+        var number = schema.Events.ToList().FindIndex(e => e.Name == member);
+        if (number < 0)
+        {
+            return Result<(ElementId, int, FieldType[])>.Fail(new HearthError(ErrorCode.ValidationFailed, $"The component {type} has no event \"{member}\".", $"{type}.{member}")
+                .WithDetail("expected", "an event of " + type).WithDetail("found", member));
+        }
+
+        var port = schema.Events[number];
+
+        var parameters = new List<FieldType>();
+        foreach (var (_, text) in port.Params)
+        {
+            if (!TypeCatalog.TryParse(text, out var parameter))
+            {
+                return Result<(ElementId, int, FieldType[])>.Fail(new HearthError(ErrorCode.ValidationFailed, $"The event {type}.{member} carries a parameter of \"{text}\", which is not a type of the catalogue.", $"{type}.{member}")
+                    .WithDetail("expected", "a type of the catalogue").WithDetail("found", text));
+            }
+
+            parameters.Add(parameter);
+        }
+
+        return (siblings[0].Id, number, parameters.ToArray());
+    }
+
     /// <summary>The type of `type.member`, for the checker.</summary>
     public Result<FieldType> Resolve(string type, string member)
     {

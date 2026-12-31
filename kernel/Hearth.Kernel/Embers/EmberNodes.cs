@@ -17,7 +17,16 @@ internal abstract class EmberNode(string name, EmberInstance ember, IReadOnlyLis
     /// <summary>What the node's chunks read.</summary>
     protected IReadOnlyList<Read> Inputs { get; } = inputs;
 
-    protected Result<Slot> Run(Chunk chunk) => Ember.Run(chunk, Inputs);
+    protected Result<Slot> Run(Chunk chunk)
+    {
+        var run = Ember.Run(chunk, Inputs);
+        if (run.IsError)
+        {
+            Ember.Fail(run.Error!);
+        }
+
+        return run;
+    }
 
     internal virtual void Wire()
     {
@@ -158,6 +167,7 @@ internal sealed class DelayNode : EmberNode
         var run = Ember.Run(_delay.Arguments[argument], Inputs, _delay.Spec.Kind == DelayKind.Smooth ? null : this, _previous);
         if (run.IsError)
         {
+            Ember.Fail(run.Error!);
             HearthException.Throw(run.Error!);
         }
 

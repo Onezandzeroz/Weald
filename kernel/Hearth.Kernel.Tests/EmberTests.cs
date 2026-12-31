@@ -84,7 +84,7 @@ public class EmberTests
 
         Assert.Equal("hearth.doors.Door", compiled.Schema.Name);
         Assert.Equal(1, compiled.Schema.Major);
-        Assert.Equal(["openAngle", "openTime", "locked", "opener", "isOpen", "open", "lastUser"], compiled.Schema.Fields.Select(static f => f.Name));
+        Assert.Equal(["openAngle", "openTime", "locked", "opener", "isOpen", "open", "lastUser", "status"], compiled.Schema.Fields.Select(static f => f.Name));
         var fields = compiled.Schema.Fields.ToDictionary(static f => f.Name, StringComparer.Ordinal);
         Assert.Equal(FieldKind.Angle, fields["openAngle"].Type.Kind);
         Assert.Equal(95.0, ((AngleValue)fields["openAngle"].Default!).Degrees, 9);

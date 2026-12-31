@@ -12,7 +12,12 @@ public static class ValueChecks
     {
         HearthError Fail(string message, string at) => new HearthError(ErrorCode.ValidationFailed, message, at)
             .WithDetail("expected", type.ToCanonicalString())
-            .WithDetail("actual", value.ToJson());
+            .WithDetail("actual", value?.ToJson() ?? "none");
+
+        if (value is null)
+        {
+            return Fail($"Expected {type.ToCanonicalString()}, and no value was given.", path);
+        }
 
         switch (type.Kind)
         {

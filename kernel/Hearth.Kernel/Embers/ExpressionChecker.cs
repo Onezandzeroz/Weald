@@ -11,14 +11,122 @@ namespace Hearth.Kernel.Embers;
 /// <summary>Reads a context value provided by an ancestor. Context values arrive with `provide` and `use`.</summary>
 public sealed record TUse(string Name, FieldType Type, SourceSpan At) : TExpr(Type, At);
 
+/// <summary>`none` before its type is known: it takes the type of the reference it is compared with or written to.</summary>
+public sealed record TNone(SourceSpan At) : TExpr(FieldType.Raw, At);
+
+/// <summary>An event of the Ember as the checker sees it: its port number and its parameters with their types.</summary>
+public sealed record EventSignature(int Port, IReadOnlyList<(string Name, FieldType Type)> Parameters, SourceSpan At);
+
 /// <summary>
-/// Checks one expression against an Ember's variables: resolves names, applies the unit arithmetic
-/// of the type catalogue, lifts delay primitives into nodes, and returns a typed tree or the first
-/// error with its span. One checker serves an Ember; the delay nodes it lifts are collected on it.
+/// What a function or handler body is checked against: its locals, the Ember's functions and events,
+/// and, while signatures are being found, whether it is inferring. A scope that only ever checks
+/// expressions, such as a signal's or a guard's, calls only functions that write nothing.
+/// </summary>
+public sealed class CheckScope
+{
+    private readonly Dictionary<string, Local> _locals = new(StringComparer.Ordinal);
+
+    private readonly ISet<string> _taken;
+
+    public CheckScope(ISet<string> taken, bool expressionsOnly = false)
+    {
+        _taken = taken;
+        ExpressionsOnly = expressionsOnly;
+    }
+
+    public IReadOnlyDictionary<string, Local> Locals => _locals;
+
+    /// <summary>The Ember's functions by name, each carrying its number among them.</summary>
+    public IReadOnlyDictionary<string, FunctionSignature> Functions { get; init; } = new Dictionary<string, FunctionSignature>();
+
+    /// <summary>The Ember's own events by name.</summary>
+    public IReadOnlyDictionary<string, EventSignature> Events { get; init; } = new Dictionary<string, EventSignature>();
+
+    /// <summary>True while parameter types are being found: a type not yet known is no error.</summary>
+    public bool Inferring { get; init; }
+
+    /// <summary>True for a scope that checks expressions only, where a function that writes or emits may not be called.</summary>
+    public bool ExpressionsOnly { get; set; }
+
+    public int Count => _locals.Count;
+
+    public Local? Local(string name) => _locals.GetValueOrDefault(name);
+
+    /// <summary>Puts a parameter that persists across the inference passes at the next local slot. Its slot is where a call passes its argument.</summary>
+    public void AddParameter(Local local)
+    {
+        _locals[local.Name] = local;
+    }
+
+    /// <summary>Declares a local: the named error of a recover block. It may not hide a value of the Ember or a parameter.</summary>
+    public Result<Local> Declare(string name, FieldType? type, SourceSpan at)
+    {
+        if (_taken.Contains(name))
+        {
+            return Result<Local>.Fail(Fail($"\"{name}\" names a value of this Ember, so it cannot also name a parameter or a caught error.", at, "a name of its own", name));
+        }
+
+        if (_locals.ContainsKey(name))
+        {
+            return Result<Local>.Fail(Fail($"\"{name}\" is declared twice in this function or handler.", at, "a name declared once", name));
+        }
+
+        var local = new Local(name, _locals.Count) { Type = type, BoundAt = type is null ? null : at };
+        _locals[name] = local;
+        return local;
+    }
+
+    /// <summary>
+    /// Gives an untyped local the type of its first use that shows it, and returns the tree with the
+    /// local typed. A local already of another type keeps its type and the conflict is noted.
+    /// </summary>
+    public TExpr Bind(TExpr candidate, FieldType type, SourceSpan at)
+    {
+        if (candidate is not TLocal local || local.Local.Type is not null || type == TypeCatalog.Unknown)
+        {
+            return candidate;
+        }
+
+        local.Local.Type = type;
+        local.Local.BoundAt = at;
+        return local with { Type = type };
+    }
+
+    /// <summary>True when a local bound at two places was used at a type other than the one it took. The fault names both uses.</summary>
+    public bool Rebound(Local local, FieldType type, SourceSpan at, out HearthError? conflict)
+    {
+        conflict = null;
+        if (local.Type is null || local.Type == type || type == TypeCatalog.Unknown)
+        {
+            return false;
+        }
+
+        // An Int where a Float-family type is wanted widens; anything else is two types for one parameter.
+        if (local.Type.Kind == FieldKind.Int && TypeCatalog.Widens(local.Type, type))
+        {
+            return false;
+        }
+
+        conflict = Fail($"\"{local.Name}\" is a {TypeCatalog.NameOf(local.Type)} where a {TypeCatalog.NameOf(type)} is needed.", at, TypeCatalog.NameOf(type), TypeCatalog.NameOf(local.Type))
+            .WithDetail("bound", local.BoundAt is { } bound ? $"line:{bound.Line} column:{bound.Column}" : string.Empty);
+        return true;
+    }
+
+    private static HearthError Fail(string message, SourceSpan at, string expected, string found) =>
+        new HearthError(ErrorCode.ValidationFailed, message, TypeCatalog.Where(at), at).WithDetail("expected", expected).WithDetail("found", found);
+}
+
+/// <summary>
+/// Checks one expression against an Ember's variables and the running function's locals: resolves
+/// names, applies the unit arithmetic of the type catalogue, lifts delay primitives into nodes, and
+/// returns a typed tree or the first error with its span. One checker serves an Ember; the delay
+/// nodes it lifts are collected on it.
 /// </summary>
 public sealed class ExpressionChecker
 {
     private readonly IReadOnlyDictionary<string, Variable> _variables;
+
+    private readonly CheckScope? _scope;
 
     private readonly Func<string, string, Result<FieldType>>? _external;
 
@@ -26,14 +134,10 @@ public sealed class ExpressionChecker
 
     private readonly List<DelaySpec> _delays = [];
 
-    public ExpressionChecker(IEnumerable<Variable> variables, Func<string, Result<FieldType>>? context = null)
-        : this(variables, null, context)
-    {
-    }
-
-    public ExpressionChecker(IEnumerable<Variable> variables, Func<string, string, Result<FieldType>>? external, Func<string, Result<FieldType>>? context)
+    public ExpressionChecker(IEnumerable<Variable> variables, CheckScope? scope = null, Func<string, string, Result<FieldType>>? external = null, Func<string, Result<FieldType>>? context = null)
     {
         _variables = variables.ToDictionary(static v => v.Name, StringComparer.Ordinal);
+        _scope = scope;
         _external = external;
         _context = context;
     }
@@ -41,18 +145,42 @@ public sealed class ExpressionChecker
     /// <summary>The delay primitives lifted out of the expressions checked so far, in source order.</summary>
     public IReadOnlyList<DelaySpec> Delays => _delays;
 
+    private bool Inferring => _scope?.Inferring == true;
+
+    private bool ExpressionsOnly => _scope?.ExpressionsOnly == true;
+
     public Result<TExpr> Check(Expr expr) => Visit(expr, sampled: false);
 
-    /// <summary>Types an expression that must have a given type, converting an Int to a Float where that is wanted.</summary>
-    public Result<TExpr> CheckAs(Expr expr, FieldType type)
+    /// <summary>Types an expression that must have a given type, converting an Int to a Float where that is wanted, and giving an untyped local that type.</summary>
+    public Result<TExpr> CheckAs(Expr expr, FieldType type) => Typed(expr, type);
+
+    /// <summary>Checks one argument of a call against the type its parameter takes, giving an untyped local that type.</summary>
+    public Result<TExpr> CheckArgument(Expr argument, FieldType parameter) => Typed(argument, parameter);
+
+    /// <summary>
+    /// Checks an expression at a type. The fault names both uses when a parameter was bound at one
+    /// type and is wanted at another here.
+    /// </summary>
+    private Result<TExpr> Typed(Expr expr, FieldType type)
     {
-        var result = Visit(expr, sampled: false);
-        if (result.IsError)
+        var visited = Visit(expr, sampled: false);
+        if (visited.IsError)
         {
-            return result;
+            return visited;
         }
 
-        return Convert(result.Value, type) ?? Result<TExpr>.Fail(Fail($"{TypeCatalog.NameOf(result.Value.Type)} where a {TypeCatalog.NameOf(type)} is needed.", expr.At, TypeCatalog.NameOf(type), TypeCatalog.NameOf(result.Value.Type)));
+        var bound = _scope?.Bind(visited.Value, type, Source.Of(expr.At)) ?? visited.Value;
+        if (Convert(bound, type) is { } converted)
+        {
+            return converted;
+        }
+
+        if (_scope is not null && bound is TLocal local && _scope.Rebound(local.Local, type, Source.Of(expr.At), out var conflict) && conflict is not null)
+        {
+            return Result<TExpr>.Fail(conflict);
+        }
+
+        return Result<TExpr>.Fail(Fail($"{TypeCatalog.NameOf(bound.Type)} where a {TypeCatalog.NameOf(type)} is needed.", expr.At, TypeCatalog.NameOf(type), TypeCatalog.NameOf(bound.Type)));
     }
 
     private Result<TExpr> Visit(Expr expr, bool sampled)
@@ -83,12 +211,17 @@ public sealed class ExpressionChecker
                 return new TNone(Source.Of(none.At));
             case NameExpr name:
             {
-                if (!_variables.TryGetValue(name.Name, out var variable))
+                if (_variables.TryGetValue(name.Name, out var variable))
                 {
-                    return Result<TExpr>.Fail(Fail($"\"{name.Name}\" is not declared in this Ember.", name.At, "a param, input, state, signal or parameter of this Ember", name.Name));
+                    return new TLoad(variable, sampled, Source.Of(name.At));
                 }
 
-                return new TLoad(variable, sampled, Source.Of(name.At));
+                if (_scope?.Local(name.Name) is { } local)
+                {
+                    return new TLocal(local, local.Type ?? TypeCatalog.Unknown, Source.Of(name.At));
+                }
+
+                return Result<TExpr>.Fail(Fail($"\"{name.Name}\" is not declared in this Ember.", name.At, "a param, input, state, signal or parameter of this Ember", name.Name));
             }
 
             case QualifiedExpr qualified:
@@ -112,6 +245,12 @@ public sealed class ExpressionChecker
                     return target;
                 }
 
+                // A member shows its owner's type: a component shows a vector, a colour or a quaternion; `name` shows a resident.
+                if (_scope is not null && target.Value is TLocal { Local.Type: null } && TypeCatalog.OwnerOf(member.Name) is { } shown)
+                {
+                    target = _scope.Bind(target.Value, shown, Source.Of(member.At));
+                }
+
                 var type = TypeCatalog.Member(target.Value.Type, member.Name);
                 return type is null
                     ? Result<TExpr>.Fail(Fail($"A {TypeCatalog.NameOf(target.Value.Type)} has no member \"{member.Name}\".", member.At, "a member of " + TypeCatalog.NameOf(target.Value.Type), member.Name))
@@ -130,6 +269,11 @@ public sealed class ExpressionChecker
                 if (operand.IsError)
                 {
                     return operand;
+                }
+
+                if (Inferring && operand.Value.Type == TypeCatalog.Unknown)
+                {
+                    return new TUnary(unary.Op, operand.Value, TypeCatalog.Unknown, Source.Of(unary.At));
                 }
 
                 var type = TypeCatalog.Unary(unary.Op, operand.Value.Type, Source.Of(unary.At));
@@ -159,12 +303,25 @@ public sealed class ExpressionChecker
                     return otherwise;
                 }
 
-                if (condition.Value.Type != FieldType.Bool)
+                // A branch shows the other branch's type.
+                if (_scope is not null)
                 {
-                    return Result<TExpr>.Fail(Fail("A conditional asks a question, so its condition is a Bool.", conditional.Condition.At, "a Bool", TypeCatalog.NameOf(condition.Value.Type)));
+                    if (then.Value.Type != TypeCatalog.Unknown)
+                    {
+                        otherwise = _scope.Bind(otherwise.Value, then.Value.Type, Source.Of(conditional.Else.At));
+                    }
+                    else
+                    {
+                        then = _scope.Bind(then.Value, otherwise.Value.Type, Source.Of(conditional.Then.At));
+                    }
                 }
 
                 var branches = Branches(then.Value, otherwise.Value);
+                if (branches is null && Inferring && (then.Value.Type == TypeCatalog.Unknown || otherwise.Value.Type == TypeCatalog.Unknown))
+                {
+                    return new TConditional(condition.Value, then.Value, otherwise.Value, TypeCatalog.Unknown, Source.Of(conditional.At));
+                }
+
                 return branches is { } pair
                     ? new TConditional(condition.Value, pair.Then, pair.Else, pair.Then.Type, Source.Of(conditional.At))
                     : Result<TExpr>.Fail(Fail($"The branches of a conditional are a {TypeCatalog.NameOf(then.Value.Type)} and a {TypeCatalog.NameOf(otherwise.Value.Type)}.", conditional.At, "one type for both branches", "two types"));
@@ -212,9 +369,16 @@ public sealed class ExpressionChecker
             return Result<TExpr>.Fail(Fail("`none` only compares with a reference.", binary.At, "a reference beside none", "none"));
         }
 
-        // An Int beside a Float, an angle, a duration or a time is a Float.
+        // An operand shows the other's type, and an Int beside a Float, an angle, a duration or a time is a Float.
+        // A unit shows a Float across `*` and `/`: `t * openAngle` makes `t` a Float, not a second Angle.
         var l = left.Value;
         var r = right.Value;
+        if (_scope is not null)
+        {
+            l = _scope.Bind(l, Hint(binary.Op, r.Type), Source.Of(binary.Left.At));
+            r = _scope.Bind(r, Hint(binary.Op, l.Type), Source.Of(binary.Right.At));
+        }
+
         if (l.Type.Kind == FieldKind.Int && TypeCatalog.IsFloatFamily(r.Type))
         {
             l = new TConvert(l, FieldType.Float, l.At);
@@ -224,11 +388,20 @@ public sealed class ExpressionChecker
             r = new TConvert(r, FieldType.Float, r.At);
         }
 
+        if (Inferring && (l.Type == TypeCatalog.Unknown || r.Type == TypeCatalog.Unknown))
+        {
+            return new TBinary(binary.Op, l, r, TypeCatalog.Unknown, Source.Of(binary.At));
+        }
+
         var type = TypeCatalog.Binary(binary.Op, l.Type, r.Type, Source.Of(binary.At), Source.Of(binary.Left.At), Source.Of(binary.Right.At));
         return type.IsError ? Result<TExpr>.Fail(type.Error!) : new TBinary(binary.Op, l, r, type.Value, Source.Of(binary.At));
     }
 
     private static TExpr TypeNone(TExpr expr, FieldType beside) => expr is TNone none && beside.Kind == FieldKind.Ref ? new TConst(RefValue.None, beside, none.At) : expr;
+
+    /// <summary>The type an operand shows an untyped one beside it: its own, except that a unit shows a Float across `*` and `/`.</summary>
+    private static FieldType Hint(BinaryOp op, FieldType other) =>
+        op is BinaryOp.Multiply or BinaryOp.Divide && other.Kind is FieldKind.Angle or FieldKind.Duration or FieldKind.Time ? FieldType.Float : other;
 
     /// <summary>Puts the branches of a conditional on one type: an Int beside a Float is a Float.</summary>
     private static (TExpr Then, TExpr Else)? Branches(TExpr then, TExpr otherwise)
@@ -267,6 +440,7 @@ public sealed class ExpressionChecker
         return TypeCatalog.Widens(expr.Type, to) ? new TConvert(expr, to, expr.At) : null;
     }
 
+    /// <summary>Checks one argument of a call against the type its parameter takes, giving an untyped local that type.</summary>
     private Result<TExpr> Call(CallExpr call, bool sampled)
     {
         var name = call.Name;
@@ -348,48 +522,7 @@ public sealed class ExpressionChecker
                 return Numeric(call, sampled, static _ => FieldType.Float);
             case "min" or "max" when arity == 2:
             case "clamp" when arity == 3:
-            {
-                // Every argument takes the type of the first, with an Int beside a Float becoming a Float.
-                var first = Arg(0);
-                if (first.IsError)
-                {
-                    return first;
-                }
-
-                if (!TypeCatalog.IsNumeric(first.Value.Type))
-                {
-                    return Result<TExpr>.Fail(Fail($"`{name}` takes numbers, and the first is a {TypeCatalog.NameOf(first.Value.Type)}.", call.Args[0].At, "a number", TypeCatalog.NameOf(first.Value.Type)));
-                }
-
-                var common = first.Value.Type;
-                var arguments = new List<TExpr>();
-                for (var i = 0; i < arity; i++)
-                {
-                    var argument = i == 0 ? first.Value : Arg(i);
-                    if (argument.IsError)
-                    {
-                        return Result<TExpr>.Fail(argument.Error!);
-                    }
-
-                    var converted = Convert(argument.Value, common);
-                    if (converted is null && common.Kind == FieldKind.Int && argument.Value.Type.Kind == FieldKind.Float)
-                    {
-                        arguments = arguments.Select(a => (TExpr)new TConvert(a, FieldType.Float, a.At)).ToList();
-                        common = FieldType.Float;
-                        converted = argument.Value;
-                    }
-
-                    if (converted is null)
-                    {
-                        return Result<TExpr>.Fail(Fail($"`{name}` takes one kind of number, and argument {i + 1} is a {TypeCatalog.NameOf(argument.Value.Type)} beside a {TypeCatalog.NameOf(common)}.", call.Args[i].At, TypeCatalog.NameOf(common), TypeCatalog.NameOf(argument.Value.Type)));
-                    }
-
-                    arguments.Add(converted);
-                }
-
-                return new TCall(name == "min" ? BuiltIn.Min : name == "max" ? BuiltIn.Max : BuiltIn.Clamp, arguments, common, Source.Of(call.At));
-            }
-
+                return Extremes(call, sampled, name);
             case "lerp" when arity == 3:
                 return Floats(call, sampled, BuiltIn.Lerp, FieldType.Float, 3);
             case "now" when arity == 0:
@@ -398,14 +531,90 @@ public sealed class ExpressionChecker
                 return Floats(call, sampled, BuiltIn.Vec, FieldType.Vector, 3);
             case "color" when arity == 4:
                 return Floats(call, sampled, BuiltIn.Color, FieldType.Color, 4);
+            case "log" when arity == 1:
+            {
+                // A line in the host's log. It gives nothing, so only a statement calls it.
+                var message = Visit(call.Args[0], sampled);
+                if (message.IsError)
+                {
+                    return message;
+                }
+
+                var text = Convert(message.Value, FieldType.String) ?? message.Value;
+                return text.Type == FieldType.String
+                    ? new TCall(BuiltIn.Log, [text], TypeCatalog.Nothing, Source.Of(call.At))
+                    : Result<TExpr>.Fail(Fail($"`log` takes a String, and this is a {TypeCatalog.NameOf(message.Value.Type)}.", call.Args[0].At, "a String", TypeCatalog.NameOf(message.Value.Type)));
+            }
 
             default:
-                return Result<TExpr>.Fail(Fail(arity switch
+                // A function of the Ember, called for its value.
+                if (_scope is not null && _scope.Functions.TryGetValue(name, out var function))
                 {
-                    _ when name is "smooth" or "previous" or "delay" or "sample" or "abs" or "floor" or "ceil" or "round" or "sqrt" or "min" or "max" or "clamp" or "lerp" or "now" or "vec" or "color" => $"`{name}` takes {ArgumentsOf(name)} argument(s), not {arity}.",
-                    _ => $"Nothing named \"{name}\" is called here: it is not a built-in, and a function is a statement, not an expression.",
-                }, call.At, "a built-in with its arguments", Syntax.Print(call)));
+                    if (arity != function.Parameters.Count)
+                    {
+                        return Result<TExpr>.Fail(Fail($"The function {name} takes {function.Parameters.Count} argument(s), not {arity}.", call.At, $"{function.Parameters.Count} argument(s)", arity.ToString()));
+                    }
+
+                    return ExpressionsOnly && !function.Pure
+                        ? Result<TExpr>.Fail(Fail($"The function {name} writes or emits. A signal, an output, a drive, a default or a guard calls only a function that does neither.", call.At, "a function that writes nothing", name))
+                        : CallFunction(call, function);
+                }
+
+                var builtin = name is "smooth" or "previous" or "delay" or "sample" or "abs" or "floor" or "ceil" or "round" or "sqrt" or "min" or "max" or "clamp" or "lerp" or "now" or "vec" or "color" or "log" or "advance";
+                return Result<TExpr>.Fail(Fail(builtin && name != "advance"
+                    ? $"`{name}` takes {ArgumentsOf(name)} argument(s), not {arity}."
+                    : name == "advance"
+                        ? "`advance` moves a test's virtual time. It is a when step of a test, not an expression."
+                        : $"Nothing named \"{name}\" is called here as an expression: it is not a built-in or a function of this Ember, and an event is emitted as a statement.", call.At, "a built-in or a function of this Ember", Syntax.Print(call)));
         }
+    }
+
+    private Result<TExpr> CallFunction(CallExpr call, FunctionSignature function)
+    {
+        var arguments = new TExpr[call.Args.Count];
+        for (var i = 0; i < call.Args.Count; i++)
+        {
+            var parameter = function.Parameters[i];
+            var visited = Visit(call.Args[i], sampled: false);
+            if (visited.IsError)
+            {
+                return Result<TExpr>.Fail(visited.Error!);
+            }
+
+            // A typed parameter gives an untyped argument its type; an untyped parameter takes a typed argument's.
+            var argument = _scope?.Bind(visited.Value, parameter.Type ?? TypeCatalog.Unknown, Source.Of(call.Args[i].At)) ?? visited.Value;
+            if (parameter.Type is null && argument.Type != TypeCatalog.Unknown)
+            {
+                parameter.Type = argument.Type;
+                parameter.BoundAt = argument.At;
+            }
+
+            if (parameter.Type is null || argument.Type == TypeCatalog.Unknown)
+            {
+                if (Inferring)
+                {
+                    arguments[i] = argument;
+                    continue;
+                }
+
+                return Result<TExpr>.Fail(Fail($"The type of {function.Name}'s parameter \"{parameter.Name}\" cannot be inferred from its use.", call.Args[i].At, "a typed value", TypeCatalog.NameOf(TypeCatalog.Unknown)));
+            }
+
+            if (Convert(argument, parameter.Type) is { } converted)
+            {
+                arguments[i] = converted;
+            }
+            else if (argument is TLocal local && _scope?.Rebound(local.Local, parameter.Type, Source.Of(call.Args[i].At), out var conflict) == true && conflict is not null)
+            {
+                return Result<TExpr>.Fail(conflict);
+            }
+            else
+            {
+                return Result<TExpr>.Fail(Fail($"Argument {i + 1} of {function.Name} is a {TypeCatalog.NameOf(argument.Type)}, and \"{parameter.Name}\" is a {TypeCatalog.NameOf(parameter.Type)}.", call.Args[i].At, TypeCatalog.NameOf(parameter.Type), TypeCatalog.NameOf(argument.Type)));
+            }
+        }
+
+        return new TCallFunction(function.Index, arguments, function.Returns, Source.Of(call.At));
     }
 
     private TExpr Lift(DelayKind kind, CallExpr call, bool sampled, IReadOnlyList<TExpr> arguments, FieldType type)
@@ -423,41 +632,80 @@ public sealed class ExpressionChecker
             return argument;
         }
 
+        if (Inferring && argument.Value.Type == TypeCatalog.Unknown)
+        {
+            return new TCall(Enum.Parse<BuiltIn>(call.Name, true), [argument.Value], TypeCatalog.Unknown, Source.Of(call.At));
+        }
+
         return TypeCatalog.IsNumeric(argument.Value.Type)
             ? new TCall(Enum.Parse<BuiltIn>(call.Name, true), [argument.Value], result(argument.Value.Type), Source.Of(call.At))
             : Result<TExpr>.Fail(Fail($"`{call.Name}` takes a number, and this is a {TypeCatalog.NameOf(argument.Value.Type)}.", call.Args[0].At, "a number", TypeCatalog.NameOf(argument.Value.Type)));
     }
 
-    private Result<TExpr> Floats(CallExpr call, bool sampled, BuiltIn builtIn, FieldType result, int count)
+    private Result<TExpr> Extremes(CallExpr call, bool sampled, string name)
     {
-        var arguments = FloatArguments(call, sampled, count, out var error);
-        return error is null ? new TCall(builtIn, arguments, result, Source.Of(call.At)) : Result<TExpr>.Fail(error);
-    }
+        // Every argument takes the type of the first, with an Int beside a Float becoming a Float.
+        var first = Visit(call.Args[0], sampled);
+        if (first.IsError)
+        {
+            return first;
+        }
 
-    private List<TExpr> FloatArguments(CallExpr call, bool sampled, int count, out HearthError? error)
-    {
-        error = null;
-        var arguments = new List<TExpr>();
-        for (var i = 0; i < count; i++)
+        if (Inferring && first.Value.Type == TypeCatalog.Unknown)
+        {
+            return new TCall(BuiltIn.Min, [first.Value], TypeCatalog.Unknown, Source.Of(call.At));
+        }
+
+        if (!TypeCatalog.IsNumeric(first.Value.Type))
+        {
+            return Result<TExpr>.Fail(Fail($"`{name}` takes numbers, and the first is a {TypeCatalog.NameOf(first.Value.Type)}.", call.Args[0].At, "a number", TypeCatalog.NameOf(first.Value.Type)));
+        }
+
+        var common = first.Value.Type;
+        var arguments = new List<TExpr> { first.Value };
+        for (var i = 1; i < call.Args.Count; i++)
         {
             var argument = Visit(call.Args[i], sampled);
             if (argument.IsError)
             {
-                error = argument.Error;
-                return arguments;
+                return Result<TExpr>.Fail(argument.Error!);
             }
 
-            var converted = Convert(argument.Value, FieldType.Float);
+            var bound = _scope?.Bind(argument.Value, common, Source.Of(call.Args[i].At)) ?? argument.Value;
+            var converted = Convert(bound, common);
+            if (converted is null && common.Kind == FieldKind.Int && bound.Type.Kind == FieldKind.Float)
+            {
+                arguments = arguments.Select(a => (TExpr)new TConvert(a, FieldType.Float, a.At)).ToList();
+                common = FieldType.Float;
+                converted = bound;
+            }
+
             if (converted is null)
             {
-                error = Fail($"Argument {i + 1} of `{call.Name}` is a {TypeCatalog.NameOf(argument.Value.Type)}, where a Float is needed.", call.Args[i].At, "a Float", TypeCatalog.NameOf(argument.Value.Type));
-                return arguments;
+                return Result<TExpr>.Fail(Fail($"`{name}` takes one kind of number, and argument {i + 1} is a {TypeCatalog.NameOf(bound.Type)} beside a {TypeCatalog.NameOf(common)}.", call.Args[i].At, TypeCatalog.NameOf(common), TypeCatalog.NameOf(bound.Type)));
             }
 
             arguments.Add(converted);
         }
 
-        return arguments;
+        return new TCall(name == "min" ? BuiltIn.Min : name == "max" ? BuiltIn.Max : BuiltIn.Clamp, arguments, common, Source.Of(call.At));
+    }
+
+    private Result<TExpr> Floats(CallExpr call, bool sampled, BuiltIn builtIn, FieldType result, int count)
+    {
+        var arguments = new List<TExpr>();
+        for (var i = 0; i < count; i++)
+        {
+            var argument = CheckArgument(call.Args[i], FieldType.Float);
+            if (argument.IsError)
+            {
+                return argument;
+            }
+
+            arguments.Add(argument.Value);
+        }
+
+        return new TCall(builtIn, arguments, result, Source.Of(call.At));
     }
 
     /// <summary>Marks every read under a tree as sampled, so the runtime wires no dependency for it.</summary>
@@ -473,6 +721,8 @@ public sealed class ExpressionChecker
                 return member with { Target = Resample(member.Target, sampled) };
             case TCall call:
                 return call with { Arguments = call.Arguments.Select(a => Resample(a, sampled)).ToArray() };
+            case TCallFunction function:
+                return function with { Arguments = function.Arguments.Select(a => Resample(a, sampled)).ToArray() };
             case TUnary unary:
                 return unary with { Operand = Resample(unary.Operand, sampled) };
             case TBinary binary:
@@ -491,15 +741,11 @@ public sealed class ExpressionChecker
         "smooth" or "delay" => "two",
         "previous" or "sample" or "abs" or "floor" or "ceil" or "round" or "sqrt" => "one",
         "min" or "max" => "two",
-        "clamp" or "lerp" => "three",
+        "clamp" or "lerp" or "vec" => "three",
         "now" => "no",
-        "vec" => "three",
         _ => "four",
     };
 
     private static HearthError Fail(string message, Span at, string expected, string found) =>
         new HearthError(ErrorCode.ValidationFailed, message, TypeCatalog.Where(Source.Of(at)), Source.Of(at)).WithDetail("expected", expected).WithDetail("found", found);
 }
-
-/// <summary>`none` before its type is known: it takes the type of the reference it is compared with or written to.</summary>
-public sealed record TNone(SourceSpan At) : TExpr(FieldType.Raw, At);

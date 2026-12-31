@@ -61,6 +61,20 @@ public sealed class WorldPolicy
         return Decision.Allow;
     }
 
+    /// <summary>
+    /// Whether an Ember's need is met in this world. A need names an engine call, which is met unless
+    /// the world withholds it, or a scope of the catalogue, which is met when the actor holds it.
+    /// </summary>
+    public bool Grants(Resident? actor, string need)
+    {
+        if (WithheldScopes.Contains(need))
+        {
+            return false;
+        }
+
+        return actor is null || !Scopes.All.Contains(need) || Check(actor, need).Allowed;
+    }
+
     /// <summary>Every scope the actor effectively holds, in catalogue order. <c>self.scopes</c> is this list.</summary>
     public IReadOnlyList<string> EffectiveScopes(Resident actor) =>
         Scopes.All.Where(scope => Check(actor, scope).Allowed).ToArray();

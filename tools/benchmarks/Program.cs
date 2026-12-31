@@ -11,6 +11,7 @@ using Hearth.Kernel.Presentation;
 using Hearth.Kernel.Reactive;
 using Hearth.Kernel.Schemas;
 using Hearth.Kernel.Values;
+using Hearth.Kernel.Vm;
 using Hearth.Presentation;
 
 namespace Hearth.Benchmarks;
@@ -197,6 +198,56 @@ public static class Program
         });
         var idleDoorsAfter = doorRuntime.Instances.Sum(static i => i.Nodes.Sum(static n => n.Evaluations));
         Count("evaluations per idle tick, Doors attached (0 expected)", (idleDoorsAfter - idleDoorsBefore) / (double)(3 + Batches) / idleDoors);
+
+        // 11. Statements, handlers and functions: one press on a Knock stand-in runs the Door's handler and
+        // its functions, and the Door's own test builds a world, attaches the Ember and runs a tick.
+        var knocked = doorWorld.Commit(new AddEntity(doorWorld.Root, Name: "Door"), doorMaker.Id, LayerId.Session).Value.CreatedEntities[0];
+        var standIn = doorWorld.Schemas.Register(new Schema
+        {
+            Name = "hearth.doors.Knock",
+            Major = 1,
+            Minor = 0,
+            Fields = [],
+            Events = [new PortDef { Id = 1, Name = "pressed", Params = new Dictionary<string, string> { ["who"] = FieldType.RefToResident().ToCanonicalString() } }],
+        });
+        if (standIn.IsError)
+        {
+            throw new InvalidOperationException(standIn.Error.ToString());
+        }
+
+        var knock = doorWorld.Commit(new AddComponent(knocked, "hearth.doors.Knock", 1), doorMaker.Id, LayerId.Session).Value.CreatedComponents[0];
+        var bound = doorRuntime.Attach(doorProgram, knocked, doorMaker.Id);
+        // The Proximity handler and the drive to a Leaf that is not there stay dormant; the Knock handler must have bound.
+        if (bound.IsError || bound.Value.Dormant.Any(static e => e.Path!.StartsWith("Knock", StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(bound.IsError ? bound.Error.ToString() : "The Knock handler did not bind: " + string.Join("; ", bound.Value.Dormant.Select(static e => e.Message)));
+        }
+
+        var alice = Resident.Human("Alice", Role.Visitor);
+        doorWorld.Join(alice);
+        var presses = quick ? 2_000 : 20_000;
+        var pressed = Bench("one tick with a handler run: Knock.pressed(alice) toggles the Door", presses, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                doorRuntime.Raise(knock, "pressed", [Slot.Of(alice.Id.Id)]);
+                doorLoop.Step();
+            }
+        });
+        Count("us per handler run, with its tick", pressed / 1_000.0);
+
+        var tests = quick ? 50 : 500;
+        var tested = Bench("the Door's own test, in a world of its own", tests, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                if (!EmberTestRunner.Run(doorProgram).PassedAll)
+                {
+                    throw new InvalidOperationException("The Door's test failed.");
+                }
+            }
+        });
+        Count("us per run of the Door's test", tested / 1_000.0);
 
         Console.WriteLine();
         Console.WriteLine("Numbers are from this machine only. No charter target is claimed met by them.");

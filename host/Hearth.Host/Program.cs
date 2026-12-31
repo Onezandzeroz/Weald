@@ -38,6 +38,7 @@ public static class Program
                 "version" => Print($"hearth {Version} (.NET {Environment.Version}, record format {WorldJson.FormatVersion}, presentation contract v{RenderPacket.CurrentVersion})"),
                 "hash" => HashCommand(args),
                 "schema" => SchemaCommand(args),
+                "kindling" => KindlingCommand(args),
                 "host" => HostCommand(args),
                 _ => Fail($"Unknown command \"{args[0]}\"."),
             };
@@ -61,9 +62,36 @@ public static class Program
             hearth version
             hearth hash <file>                      Content hash of a record or world body
             hearth schema fingerprint <file>        Fingerprint of a schema document
+            hearth kindling check <file>            Compile an Ember; print the typed error or what it compiled into
+            hearth kindling print <file>            Parse a Kindling file and print it canonically
+            hearth kindling test <file>            Run the Ember's tests headlessly
+            hearth kindling schema-pack             The catalogue of types, built-ins and schemas that Forge reads
             hearth host run <record> [--ticks N] [--realtime] [--listen host:port] [--agent NAME] [--chronicle]
 
             """);
+    }
+
+    private static int KindlingCommand(string[] args)
+    {
+        if (args.Length == 2 && args[1] == "schema-pack")
+        {
+            Console.WriteLine(KindlingCommands.SchemaPack());
+            return 0;
+        }
+
+        if (args.Length != 3 || args[1] is not ("check" or "print" or "test"))
+        {
+            return Fail("usage: hearth kindling check|print|test <file>, or hearth kindling schema-pack");
+        }
+
+        var (code, text) = args[1] switch
+        {
+            "check" => KindlingCommands.Check(args[2]),
+            "print" => KindlingCommands.Print(args[2]),
+            _ => KindlingCommands.Test(args[2]),
+        };
+        Console.WriteLine(text);
+        return code;
     }
 
     private static int HashCommand(string[] args)

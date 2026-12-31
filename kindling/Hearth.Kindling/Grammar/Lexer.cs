@@ -244,6 +244,12 @@ public sealed class Lexer
             var word = line[unitAt..end];
             if (!Units.Contains(word))
             {
+                // A keyword after a space is the next token, as the `then` of `if n <= 0 then`. Any other word is a unit that does not exist.
+                if (unitAt > j && Keywords.Reserved.Contains(word))
+                {
+                    return (new Token(TokenKind.Number, text, at), j);
+                }
+
                 return (null, j);
             }
 

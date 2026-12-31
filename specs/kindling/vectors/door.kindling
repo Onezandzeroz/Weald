@@ -22,7 +22,7 @@ ember Door {
 
   drive Leaf.rotation := angle
 
-  on Knock.Pressed(who) ->
+  on Knock.pressed(who) ->
     if locked then status := "locked"
     else if opener == none or opener == who then toggle(who)
   on Proximity.residentLeft(who) when open and lastUser == who ->
@@ -34,7 +34,7 @@ ember Door {
 
   test "opens for anyone when unlocked" {
     given locked = false, opener = none
-    when  Knock.Pressed(alice)
+    when  Knock.pressed(alice)
     expect open == true, onOpened(alice)
   }
 }

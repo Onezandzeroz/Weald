@@ -3,7 +3,7 @@ title: "Behaviour system: Embers and Kindling"
 volume: architecture
 status: draft
 version: "0.1"
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # Behaviour system: Embers and Kindling
@@ -34,7 +34,7 @@ An **Ember** is a user-authored component with typed ports. It is the only unit 
 | `state` | internal | Stored value with a sync class | The Ember |
 | `signal` | internal | Derived value | The Ember |
 
-An Ember declares the engine calls it needs under `needs`. The compiler rejects a world whose policy does not grant them.
+An Ember declares the engine calls it needs under `needs`. An Ember whose needs the world's policy does not grant attaches dormant with a typed error, and runs when the need is met.
 
 ## Kindling
 
@@ -62,7 +62,7 @@ ember Door {
 
   drive Leaf.rotation := angle
 
-  on Knock.Pressed(who) ->
+  on Knock.pressed(who) ->
     if locked then status := "locked"
     else if opener == none or opener == who then toggle(who)
 
@@ -75,7 +75,7 @@ ember Door {
 
   test "opens for anyone when unlocked" {
     given locked = false, opener = none
-    when  Knock.Pressed(alice)
+    when  Knock.pressed(alice)
     expect open == true, onOpened(alice)
   }
 }
@@ -85,7 +85,7 @@ Four lines carry the design.
 
 - `signal t: Float = smooth(open ? 1 : 0, openTime)` **describes** a value. It names its inputs. There is no wire.
 - `drive Leaf.rotation := angle` is the **only** way logic writes a property. One line, one edge, shown in the property's inspector row.
-- `on Knock.Pressed(who) -> ...` is a **handler**. Wires exist only inside a handler chain.
+- `on Knock.pressed(who) -> ...` is a **handler**. Wires exist only inside a handler chain.
 - `state open: Bool (sync: owner)` makes **replication a declaration**, not an accident.
 
 The grammar will be settled in `specs/kindling`. The rules below are the contract and do not depend on keywords.
@@ -192,7 +192,7 @@ Expressions return a typed result. Division by zero, a missing target, a denied 
 
 ## Testing
 
-`test` blocks compile into fixtures. They run in Studio, in a headless host and in CI. A world can ship with its own tests, and Commons listings show whether they pass. Property tests cover every Ember: random inputs within the declared ranges must not raise unhandled errors.
+`test` blocks compile into fixtures. They run in Studio, in a headless host and in CI: in Phase 1, `hearth kindling test <file>` runs them. A world can ship with its own tests, and Commons listings show whether they pass. Property tests cover every Ember: random inputs within the declared ranges must not raise unhandled errors.
 
 ## Why models write Kindling well
 

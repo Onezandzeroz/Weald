@@ -12,6 +12,15 @@ namespace Hearth.Kernel.Embers;
 public static class TypeCatalog
 {
     /// <summary>The canonical names, in the order the schema pack lists them.</summary>
+    /// <summary>The type of a value whose type the checker is still inferring, such as a parameter before its first use that shows it.</summary>
+    public static readonly FieldType Unknown = new() { Kind = FieldKind.Raw, TargetName = "?" };
+
+    /// <summary>The type of a call that gives no value, such as <c>log(message)</c>.</summary>
+    public static readonly FieldType Nothing = new() { Kind = FieldKind.Raw, TargetName = "nothing" };
+
+    /// <summary>An error caught by <c>recover (e)</c>. It has a code and a message.</summary>
+    public static readonly FieldType Error = new() { Kind = FieldKind.Raw, TargetName = "error" };
+
     public static readonly IReadOnlyList<string> Names = ["Bool", "Int", "Float", "String", "Color", "Vector", "Quaternion", "Angle", "Duration", "Time", "Resident"];
 
     public static bool TryParse(string name, out FieldType type)
@@ -37,7 +46,7 @@ public static class TypeCatalog
     }
 
     /// <summary>The Kindling name of a type: one of the catalogue's, or the schema's canonical text.</summary>
-    public static string NameOf(FieldType type) => type.ToCanonicalString() switch
+    public static string NameOf(FieldType type) => type.Kind == FieldKind.Raw && type.TargetName is "?" or "nothing" or "error" ? type.TargetName : type.ToCanonicalString() switch
     {
         "bool" => "Bool",
         "int" => "Int",
@@ -106,8 +115,24 @@ public static class TypeCatalog
             return FieldType.String;
         }
 
+        if (target == Error && name is "code" or "message")
+        {
+            return FieldType.String;
+        }
+
         return null;
     }
+
+    /// <summary>The type a member shows for a value whose type is not yet known: a component shows a compound, `name` a resident.</summary>
+    public static FieldType? OwnerOf(string member) => member switch
+    {
+        "x" or "y" or "z" => FieldType.Vector,
+        "w" => FieldType.Quaternion,
+        "r" or "g" or "b" or "a" => FieldType.Color,
+        "name" => FieldType.RefToResident(),
+        "code" or "message" => Error,
+        _ => null,
+    };
 
     public static Result<FieldType> Unary(UnaryOp op, FieldType type, SourceSpan at)
     {

@@ -65,7 +65,7 @@ public class KindlingVectorTests
         Assert.Equal("Leaf.rotation", door.Drives[0].Target);
         Assert.Equal("angle", door.Drives[0].Expression);
         Assert.Equal(2, door.Handlers.Count);
-        Assert.Equal("Knock.Pressed", door.Handlers[0].Source);
+        Assert.Equal("Knock.pressed", door.Handlers[0].Source);
         Assert.Equal("who", door.Handlers[0].Parameter);
         Assert.Null(door.Handlers[0].Guard);
         Assert.Equal("open and lastUser == who", door.Handlers[1].Guard);

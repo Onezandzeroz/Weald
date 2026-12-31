@@ -421,6 +421,9 @@ public sealed class World
         _drafts.Remove(id);
     }
 
+    /// <summary>Whether an Ember's need is met for the resident attaching it. The kernel's own needs are met unless the world withholds them.</summary>
+    public bool Grants(ResidentId actor, string need) => Policy.Grants(actor.IsSystem ? null : GetResident(actor), need);
+
     public Decision Can(ResidentId actor, string scope, Resident? subject = null)
     {
         if (actor.IsSystem)

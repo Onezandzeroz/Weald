@@ -46,6 +46,12 @@ public sealed record TConst(Value Value, FieldType Type, SourceSpan At) : TExpr(
 /// <summary>Reads a variable of the Ember. A sampled read adds no dependency: a change in it alone does not re-evaluate the reader.</summary>
 public sealed record TLoad(Variable Variable, bool Sampled, SourceSpan At) : TExpr(Variable.Type, At);
 
+/// <summary>Reads a parameter or a named error of the function or handler that is running.</summary>
+public sealed record TLocal(Local Local, FieldType Type, SourceSpan At) : TExpr(Type, At);
+
+/// <summary>Calls a function of the Ember. A is the function's number among the Ember's functions.</summary>
+public sealed record TCallFunction(int Function, IReadOnlyList<TExpr> Arguments, FieldType Type, SourceSpan At) : TExpr(Type, At);
+
 /// <summary>Reads the output of one of the Ember's delay nodes.</summary>
 public sealed record TDelay(DelaySpec Spec, bool Sampled, SourceSpan At) : TExpr(Spec.Type, At);
 
@@ -82,6 +88,16 @@ public static class Reads
                 break;
             case TDelay delay:
                 yield return new Read(null, delay.Spec, delay.Sampled);
+                break;
+            case TCallFunction function:
+                foreach (var argument in function.Arguments)
+                {
+                    foreach (var read in Of(argument))
+                    {
+                        yield return read;
+                    }
+                }
+
                 break;
             case TMember member:
                 foreach (var read in Of(member.Target))

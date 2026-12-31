@@ -46,7 +46,7 @@ public static class Parser
 
     private static readonly Regex EventLine = new(@"^([a-z][A-Za-z0-9_]*)\s*(?:\((.*)\))?$", RegexOptions.Compiled);
 
-    /// <summary>`Knock.Pressed` or `Proximity.residentLeft` (a component's event: UpperCamel source, then the event in either case) or `rung` (one of this Ember's own events, lowerCamel). Groups: source, its event, a local event, the parameter.</summary>
+    /// <summary>`Knock.pressed` or `Proximity.residentLeft` (a component's event: an UpperCamel source, then a lowerCamel event) or `rung` (one of this Ember's own events, lowerCamel). Groups: source, its event, a local event, the parameter.</summary>
     private static readonly Regex HandlerHead = new(@"^(?:([A-Z][A-Za-z0-9_]*)\.([A-Za-z][A-Za-z0-9_]*)|([a-z][A-Za-z0-9_]*))\s*(?:\(\s*([a-z][A-Za-z0-9_]*)\s*\))?$", RegexOptions.Compiled);
 
     private static readonly Regex FunctionLine = new(@"^([a-z][A-Za-z0-9_]*)\s*(?:\((.*?)\))?\s*(.*)$", RegexOptions.Compiled);
@@ -406,6 +406,12 @@ public static class Parser
         var first = lines[start];
         var arrow = first.IndexOf("->", StringComparison.Ordinal);
         var head = first[(arrow + 2)..].Trim();
+        if (head.StartsWith('{'))
+        {
+            // A block after the arrow ends when its braces balance, like a function's.
+            return TakeBracedBody(lines, start, first.IndexOf(head, StringComparison.Ordinal));
+        }
+
         if (head.Length > 0)
         {
             parts.Add(head);

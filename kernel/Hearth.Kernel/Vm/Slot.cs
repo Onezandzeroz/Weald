@@ -25,6 +25,9 @@ public enum SlotKind : byte
     Map,
     Set,
     Raw,
+
+    /// <summary>An error caught by a recover block. The slot holds the kernel's error.</summary>
+    Error,
 }
 
 /// <summary>
@@ -74,6 +77,8 @@ public struct Slot
     public static Slot Number(SlotKind kind, double value) => new() { Kind = kind, F = value };
 
     public static Slot Of(ElementId target) => new() { Kind = SlotKind.Ref, Upper = target.Upper, Lower = target.Lower };
+
+    public static Slot Of(Hearth.Kernel.Errors.HearthError error) => new() { Kind = SlotKind.Error, O = error };
 
     public static Slot Of(Value value)
     {
@@ -159,9 +164,17 @@ public struct Slot
             SlotKind.Int => I == other.I,
             SlotKind.Float or SlotKind.Angle or SlotKind.Duration or SlotKind.Time => BitConverter.DoubleToUInt64Bits(F) == BitConverter.DoubleToUInt64Bits(other.F),
             SlotKind.Ref => Upper == other.Upper && Lower == other.Lower,
+            SlotKind.String => string.Equals(AsString, other.AsString, StringComparison.Ordinal),
+            SlotKind.Error => O is null ? other.O is null : O.Equals(other.O),
             _ => O is null ? other.O is null : O.Equals(other.O),
         };
     }
 
-    public override string ToString() => Kind == SlotKind.None ? "none" : ToValue().ToJson();
+    public override string ToString() => Kind switch
+    {
+        SlotKind.None => "none",
+        SlotKind.Bool => AsBool ? "true" : "false",
+        SlotKind.Error => ((Hearth.Kernel.Errors.HearthError)O!).ToString(),
+        _ => ToValue().ToJson(),
+    };
 }
