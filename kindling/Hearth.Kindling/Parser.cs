@@ -18,9 +18,14 @@ public readonly struct Result<T>
 
     public bool IsOk => Error is null;
 
+    public bool IsError => Error is not null;
+
     public static Result<T> Ok(T value) => new(value, null);
 
     public static Result<T> Fail(KindlingError error) => new(default!, error);
+
+    /// <summary>A plain value is a successful result where one is expected.</summary>
+    public static implicit operator Result<T>(T value) => Ok(value);
 }
 
 /// <summary>
@@ -240,7 +245,10 @@ public static class Parser
 
                     var decl = new ValueDecl(
                         keyword switch { "param" => PortKind.Param, "input" => PortKind.Input, "output" => PortKind.Output, "state" => PortKind.State, _ => PortKind.Signal },
-                        valueName, m.Groups[2].Value, hasDefault ? m.Groups[4].Value.Trim() : null, sync, at);
+                        valueName, m.Groups[2].Value, hasDefault ? m.Groups[4].Value.Trim() : null, sync, at)
+                    {
+                        TextAt = hasDefault ? Column(lines[i], m.Groups[4].Value.Trim(), at) : null,
+                    };
                     (keyword switch
                     {
                         "param" => ember.Params, "input" => ember.Inputs, "output" => ember.Outputs, "state" => ember.States, _ => ember.Signals,
@@ -277,7 +285,7 @@ public static class Parser
                         return Bad(at, "A drive writes a property: `drive Component.field := expression`.", "Component.field := expression", rest);
                     }
 
-                    ember.Drives.Add(new DriveDecl(parts[0], parts[1], at));
+                    ember.Drives.Add(new DriveDecl(parts[0], parts[1], at) { ExpressionAt = Column(lines[i], parts[1], at) });
                     Flush(ember, comments, null);
                     break;
                 }
@@ -300,9 +308,13 @@ public static class Parser
                         return Bad(at, "A handler is `on Source.event(who)` or `on localEvent`.", "on Source.event", sourcePart);
                     }
 
-                    var (body, next) = TakeArrowBody(lines, i, IndentOf(lines[i]));
-                    var source = hm.Groups[1].Success ? $"{hm.Groups[1].Value}.{hm.Groups[2].Value}" : hm.Groups[3].Value;
-                    ember.Handlers.Add(new HandlerDecl(source, hm.Groups[4].Success ? hm.Groups[4].Value : null, guard, body, at));
+                    var (body, next, source) = TakeArrowBody(lines, i, IndentOf(lines[i]));
+                    var headSource = hm.Groups[1].Success ? $"{hm.Groups[1].Value}.{hm.Groups[2].Value}" : hm.Groups[3].Value;
+                    ember.Handlers.Add(new HandlerDecl(headSource, hm.Groups[4].Success ? hm.Groups[4].Value : null, guard, body, at)
+                    {
+                        GuardAt = guard is null ? null : Column(lines[i], guard, at),
+                        Origin = source,
+                    });
                     Flush(ember, comments, null);
                     i = next;
                     continue;
@@ -322,8 +334,8 @@ public static class Parser
                     }
 
                     var parameters = m.Groups[2].Success ? SplitList(m.Groups[2].Value).ToArray() : [];
-                    var (body, next) = TakeBracedBody(lines, i, IndentOf(lines[i]) + text.IndexOf('{'));
-                    ember.Functions.Add(new FunctionDecl(m.Groups[1].Value, parameters, body, at));
+                    var (body, next, source) = TakeBracedBody(lines, i, IndentOf(lines[i]) + text.IndexOf('{'));
+                    ember.Functions.Add(new FunctionDecl(m.Groups[1].Value, parameters, body, at) { Origin = source });
                     Flush(ember, comments, m.Groups[1].Value);
                     i = next;
                     continue;
@@ -337,8 +349,8 @@ public static class Parser
                         return Bad(at, "A test is `test \"name\" { ... }`.", "test \"name\" {", rest);
                     }
 
-                    var (body, next) = TakeBracedBody(lines, i, IndentOf(lines[i]) + text.IndexOf('{'));
-                    ember.Tests.Add(new TestDecl(m.Groups[1].Value, InsideBraces(body), at));
+                    var (body, next, source) = TakeBracedBody(lines, i, IndentOf(lines[i]) + text.IndexOf('{'));
+                    ember.Tests.Add(new TestDecl(m.Groups[1].Value, InsideBraces(body), at) { Origin = source });
                     Flush(ember, comments, null);
                     i = next;
                     continue;
@@ -353,7 +365,7 @@ public static class Parser
                     }
 
                     var parameters = rest.StartsWith('(') && rest.IndexOf(')') is var close and >= 0 ? SplitList(rest[1..close]).ToArray() : [];
-                    var (body, next) = TakeBracedBody(lines, i, IndentOf(lines[i]) + open);
+                    var (body, next, _) = TakeBracedBody(lines, i, IndentOf(lines[i]) + open);
                     ember.Shapes.Add(new ShapeDecl(parameters, InsideBraces(body), at));
                     Flush(ember, comments, null);
                     i = next;
@@ -387,15 +399,17 @@ public static class Parser
     /// following lines indented deeper than the handler, which are continuation lines such as an
     /// `else` branch. It ends at the first line at or shallower than the handler's indent.
     /// </summary>
-    private static (string Body, int Next) TakeArrowBody(string[] lines, int start, int handlerIndent)
+    private static (string Body, int Next, BodySource Source) TakeArrowBody(string[] lines, int start, int handlerIndent)
     {
         var parts = new List<string>();
+        var written = new List<string>();
         var first = lines[start];
         var arrow = first.IndexOf("->", StringComparison.Ordinal);
         var head = first[(arrow + 2)..].Trim();
         if (head.Length > 0)
         {
             parts.Add(head);
+            written.Add(head);
         }
 
         var i = start + 1;
@@ -413,16 +427,25 @@ public static class Parser
             }
 
             parts.Add(raw.Trim());
+            written.Add(raw);
             i++;
         }
 
-        return (string.Join("\n", parts), i);
+        var column = head.Length > 0 ? first.IndexOf(head, StringComparison.Ordinal) + 1 : arrow + 3;
+        if (head.Length == 0)
+        {
+            // Nothing follows the arrow: the body is its continuation lines, which start one line lower.
+            return (string.Join("\n", parts), i, new BodySource(start + 2, 1, string.Join("\n", written)));
+        }
+
+        return (string.Join("\n", parts), i, new BodySource(start + 1, column, string.Join("\n", written)));
     }
 
     /// <summary>A braced body ends when its braces balance. Lines are trimmed; the printer re-indents.</summary>
-    private static (string Body, int Next) TakeBracedBody(string[] lines, int start, int openColumn)
+    private static (string Body, int Next, BodySource Source) TakeBracedBody(string[] lines, int start, int openColumn)
     {
         var parts = new List<string>();
+        var written = new List<string>();
         var depth = 0;
         var seenOpen = false;
         var i = start;
@@ -449,13 +472,14 @@ public static class Parser
             }
 
             parts.Add(trimmed);
+            written.Add(raw);
             if (seenOpen && depth == 0)
             {
                 break;
             }
         }
 
-        return (string.Join("\n", parts), i + 1);
+        return (string.Join("\n", parts), i + 1, new BodySource(start + 1, openColumn + 1, string.Join("\n", written)));
     }
 
     private static IReadOnlyList<string> InsideBraces(string body)
@@ -488,6 +512,13 @@ public static class Parser
     private static int IndentOf(string line) => line.Length - line.TrimStart().Length;
 
     private static Span At(string[] lines, int index) => new(index + 1, IndentOf(lines[index]) + 1);
+
+    /// <summary>The span of a piece of text on a declaration's line, or the declaration's own span when it is not found.</summary>
+    private static Span Column(string line, string text, Span fallback)
+    {
+        var at = line.IndexOf(text, StringComparison.Ordinal);
+        return at < 0 ? fallback : new Span(fallback.Line, at + 1);
+    }
 
     private static Comment Comment(Span at, string text) => new(text, at);
 }

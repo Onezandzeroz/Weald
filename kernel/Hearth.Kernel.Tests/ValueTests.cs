@@ -75,8 +75,8 @@ public class ValueTests
     {
         string[] texts =
         [
-            "bool", "int", "float", "string", "enum(core.lightKind)", "color", "vector", "quaternion", "duration", "time",
-            "asset(mesh)", "ref(entity)", "ref(component)", "ref(iface:core.IToggle)", "list(float)", "map(string, list(ref(entity)))", "set(int)",
+            "bool", "int", "float", "string", "enum(core.lightKind)", "color", "vector", "quaternion", "duration", "angle", "time",
+            "asset(mesh)", "ref(entity)", "ref(component)", "ref(iface:core.IToggle)", "ref(resident)", "list(float)", "map(string, list(ref(entity)))", "set(int)",
         ];
 
         foreach (var text in texts)
@@ -97,6 +97,20 @@ public class ValueTests
         Assert.Contains("Unexpected text", error);
     }
 
+    [Fact]
+    public void An_angle_keeps_radians_and_reports_degrees()
+    {
+        var angle = new AngleValue(Math.PI / 2);
+
+        Assert.Equal(90.0, angle.Degrees, 9);
+        Assert.Equal("1.5707963267948966", angle.ToJson(FieldType.Angle));
+        Assert.Equal("""{"kind":"angle","value":1.5707963267948966}""", angle.ToJson());
+        Assert.Equal("90 deg", angle.ToString());
+        Assert.Equal(angle, ValueChecks.Validate(FieldType.Angle, angle, "Door/openAngle").Value);
+        Assert.True(ValueChecks.Validate(FieldType.Angle, new AngleValue(double.NaN), "Door/openAngle").IsError);
+        Assert.True(ValueChecks.Validate(FieldType.Angle, new FloatValue(1), "Door/openAngle").IsError);
+    }
+
     private static IEnumerable<(Value Value, FieldType Type)> Examples()
     {
         yield return (new BoolValue(true), FieldType.Bool);
@@ -108,10 +122,12 @@ public class ValueTests
         yield return (new VectorValue(1, -2, 3.5), FieldType.Vector);
         yield return (QuaternionValue.Identity, FieldType.Quaternion);
         yield return (new DurationValue(0.6), FieldType.Duration);
+        yield return (new AngleValue(95.0 * Math.PI / 180.0), FieldType.Angle);
         yield return (new TimeValue(12.5), FieldType.Time);
         yield return (new AssetValue(ContentHash.Of("mesh"), "glb"), FieldType.AssetOf("mesh"));
         yield return (RefValue.None, FieldType.RefToEntity());
         yield return (new RefValue(ElementId.New()), FieldType.RefToComponent());
+        yield return (new RefValue(ElementId.New()), FieldType.RefToResident());
         yield return (new ListValue([new IntValue(1), new IntValue(2)]), FieldType.ListOf(FieldType.Int));
         yield return (new MapValue(new Dictionary<string, Value> { ["x"] = new FloatValue(1) }), FieldType.MapOf(FieldType.String, FieldType.Float));
         yield return (new SetValue([new RefValue(ElementId.New())]), FieldType.SetOf(FieldType.RefToEntity()));

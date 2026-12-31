@@ -1,0 +1,7 @@
+pack hearth.bad
+
+ember Crooked {
+  param a: Float = 1 +
+
+  signal t: Float = smooth(a ? 1)
+}

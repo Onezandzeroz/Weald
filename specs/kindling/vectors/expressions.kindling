@@ -1,0 +1,16 @@
+pack hearth.expr
+
+ember Mix {
+  param a: Float = 1
+  param b: Float = 2
+  param c: Bool = false
+
+  output sum: Float = a + b * 2 - (a - b) / 2 % 3
+  output flag: Bool = a < b or not c and b >= a
+  output pick: Float = a < b ? a : b
+  output turn: Angle = a * 95 deg + 1.5 rad
+  output wait: Duration = 0.6 s + 120 ms
+  output tint: Color = #ff8800
+  output glass: Color = #ff8800c0
+  output label: String = "a \"quoted\" word"
+}

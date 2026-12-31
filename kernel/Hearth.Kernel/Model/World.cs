@@ -621,7 +621,9 @@ public sealed class World
 
         foreach (var target in Targets(set.Value))
         {
-            if (!Exists(target))
+            // A resident reference names a resident of the session rather than an element, so it is looked up there.
+            var found = field.Type.IsResidentRef ? _residents.ContainsKey(new ResidentId(target)) : Exists(target);
+            if (!found)
             {
                 return Result<Planned>.Fail(new HearthError(ErrorCode.NotFound, $"Relation target {target.ToShortString()} does not exist.", $"{PathOf(set.Holder)}/{field.Name}"));
             }
@@ -784,11 +786,16 @@ public sealed class World
                 fields[fieldId] = value;
             }
 
-            foreach (var target in fields.Where(pair => schema?.Field(pair.Key)?.IsRelation == true).SelectMany(pair => Targets(pair.Value)))
+            foreach (var pair in fields.Where(pair => schema?.Field(pair.Key)?.IsRelation == true))
             {
-                if (!Exists(target))
+                var relation = schema!.Field(pair.Key)!;
+                foreach (var target in Targets(pair.Value))
                 {
-                    return Result<Planned>.Fail(new HearthError(ErrorCode.NotFound, $"Relation target {target.ToShortString()} does not exist.", PathOf(add.Entity)));
+                    var found = relation.Type.IsResidentRef ? _residents.ContainsKey(new ResidentId(target)) : Exists(target);
+                    if (!found)
+                    {
+                        return Result<Planned>.Fail(new HearthError(ErrorCode.NotFound, $"Relation target {target.ToShortString()} does not exist.", PathOf(add.Entity)));
+                    }
                 }
             }
         }

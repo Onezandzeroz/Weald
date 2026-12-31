@@ -170,6 +170,23 @@ public sealed record DurationValue : Value
     public override void Write(Utf8JsonWriter writer, FieldType? type) => ValueJson.WriteTagged(writer, type, Kind, static (w, v) => ValueJson.WriteFloat(w, ((DurationValue)v).Seconds), this);
 }
 
+/// <summary>An angle in radians. Kindling writes angles in degrees, <c>95 deg</c>, and the value keeps radians.</summary>
+public sealed record AngleValue : Value
+{
+    public AngleValue(double radians) => Radians = Normalize(radians);
+
+    public double Radians { get; }
+
+    /// <summary>The angle in degrees, for messages and the inspector.</summary>
+    public double Degrees => Radians * 180.0 / Math.PI;
+
+    public override FieldKind Kind => FieldKind.Angle;
+
+    public override void Write(Utf8JsonWriter writer, FieldType? type) => ValueJson.WriteTagged(writer, type, Kind, static (w, v) => ValueJson.WriteFloat(w, ((AngleValue)v).Radians), this);
+
+    public override string ToString() => $"{Degrees.ToString(System.Globalization.CultureInfo.InvariantCulture)} deg";
+}
+
 /// <summary>A point in virtual time, in seconds since the session started.</summary>
 public sealed record TimeValue : Value
 {

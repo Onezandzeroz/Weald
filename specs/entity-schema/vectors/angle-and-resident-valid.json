@@ -1,0 +1,15 @@
+{
+  "description": "An angle field and a reference to a resident both parse, with the resident ref declaring its relation like any ref.",
+  "register": [
+    {
+      "name": "test.hinge",
+      "major": 1,
+      "minor": 0,
+      "fields": [
+        { "id": 1, "name": "swing", "type": "angle", "default": 1.6580627893946132 },
+        { "id": 2, "name": "lastUser", "type": "ref(resident)", "replication": "keeper", "relation": { "kind": "link", "cardinality": "one", "onRemoved": "clear" } }
+      ]
+    }
+  ],
+  "expect": "ok"
+}

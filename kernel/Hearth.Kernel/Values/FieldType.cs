@@ -14,6 +14,10 @@ public enum FieldKind
     Vector,
     Quaternion,
     Duration,
+
+    /// <summary>An angle in radians, as a door's opening or a wheel's turn. Kindling writes it with <c>deg</c>.</summary>
+    Angle,
+
     Time,
     Asset,
     Ref,
@@ -72,8 +76,8 @@ public sealed record RelationDecl(RelationKind Kind, Cardinality Cardinality, On
 /// <summary>
 /// The type of a field, written as text in one canonical form: <c>bool</c>, <c>int</c>, <c>float</c>,
 /// <c>string</c>, <c>enum(core.lightKind)</c>, <c>color</c>, <c>vector</c>, <c>quaternion</c>, <c>duration</c>,
-/// <c>time</c>, <c>asset(mesh)</c>, <c>ref(entity)</c>, <c>ref(component)</c>, <c>ref(iface:core.IToggle)</c>,
-/// <c>list(T)</c>, <c>map(K, V)</c>, <c>set(T)</c>.
+/// <c>angle</c>, <c>time</c>, <c>asset(mesh)</c>, <c>ref(entity)</c>, <c>ref(component)</c>,
+/// <c>ref(iface:core.IToggle)</c>, <c>ref(resident)</c>, <c>list(T)</c>, <c>map(K, V)</c>, <c>set(T)</c>.
 /// </summary>
 public sealed record FieldType
 {
@@ -82,6 +86,9 @@ public sealed record FieldType
     public const string ComponentTarget = "component";
 
     public const string InterfaceTargetPrefix = "iface:";
+
+    /// <summary>A reference to a resident of the session, human or agent, rather than to an element of the world.</summary>
+    public const string ResidentTarget = "resident";
 
     public FieldType()
     {
@@ -97,7 +104,7 @@ public sealed record FieldType
 
     public string? EnumName { get; init; }
 
-    /// <summary>For refs: <c>entity</c>, <c>component</c> or <c>iface:NAME</c>. For assets: the asset kind.</summary>
+    /// <summary>For refs: <c>entity</c>, <c>component</c>, <c>iface:NAME</c> or <c>resident</c>. For assets: the asset kind.</summary>
     public string? TargetName { get; init; }
 
     public static FieldType Bool { get; } = new() { Kind = FieldKind.Bool };
@@ -116,6 +123,8 @@ public sealed record FieldType
 
     public static FieldType Duration { get; } = new() { Kind = FieldKind.Duration };
 
+    public static FieldType Angle { get; } = new() { Kind = FieldKind.Angle };
+
     public static FieldType Time { get; } = new() { Kind = FieldKind.Time };
 
     /// <summary>Data kept without a schema. Valid on values, never on a declared field.</summary>
@@ -131,6 +140,8 @@ public sealed record FieldType
 
     public static FieldType RefToInterface(string interfaceName) => new() { Kind = FieldKind.Ref, TargetName = InterfaceTargetPrefix + interfaceName };
 
+    public static FieldType RefToResident() => new() { Kind = FieldKind.Ref, TargetName = ResidentTarget };
+
     public static FieldType ListOf(FieldType element) => new() { Kind = FieldKind.List, Element = element };
 
     public static FieldType SetOf(FieldType element) => new() { Kind = FieldKind.Set, Element = element };
@@ -143,6 +154,12 @@ public sealed record FieldType
     /// <summary>The ref type a relation field holds, or null when the field is not a relation.</summary>
     public FieldType? RelationTarget => Kind == FieldKind.Ref ? this : IsRelation ? Element : null;
 
+    /// <summary>
+    /// True for a field whose target is a resident rather than an element. Its target is checked against the
+    /// session's residents, and it is not indexed with the element relations.
+    /// </summary>
+    public bool IsResidentRef => Kind == FieldKind.Ref && TargetName == ResidentTarget;
+
     public string ToCanonicalString() => Kind switch
     {
         FieldKind.Bool => "bool",
@@ -154,6 +171,7 @@ public sealed record FieldType
         FieldKind.Vector => "vector",
         FieldKind.Quaternion => "quaternion",
         FieldKind.Duration => "duration",
+        FieldKind.Angle => "angle",
         FieldKind.Time => "time",
         FieldKind.Asset => $"asset({TargetName})",
         FieldKind.Ref => $"ref({TargetName})",
@@ -261,6 +279,7 @@ public sealed record FieldType
                 "vector" => Vector,
                 "quaternion" => Quaternion,
                 "duration" => Duration,
+                "angle" => Angle,
                 "time" => Time,
                 "raw" => Raw,
                 _ => Fail($"Unknown type \"{name}\"."),
@@ -285,12 +304,17 @@ public sealed record FieldType
                 return RefToComponent();
             }
 
+            if (target == ResidentTarget)
+            {
+                return RefToResident();
+            }
+
             if (target.StartsWith(InterfaceTargetPrefix, StringComparison.Ordinal) && target.Length > InterfaceTargetPrefix.Length)
             {
                 return RefToInterface(target[InterfaceTargetPrefix.Length..]);
             }
 
-            return Fail($"Unknown ref target \"{target}\". Use entity, component or iface:NAME.");
+            return Fail($"Unknown ref target \"{target}\". Use entity, component, resident or iface:NAME.");
         }
 
         private FieldType? ParseMap(string inner)

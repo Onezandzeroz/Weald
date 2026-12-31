@@ -1,0 +1,31 @@
+pack hearth.flow
+
+ember Flow {
+  state count: Int = 0
+  state total: Int = 0
+
+  event done(total: Int)
+
+  on Tick.pulse -> step()
+  on Tick.reset ->
+    count := 0
+    status := "reset"
+
+  fun step() {
+    if count < 3 { count := count + 1 } else { status := "done"; done(total) }
+  }
+
+  fun spin(limit) {
+    while count < limit {
+      count := count + 1
+      if count % 2 == 0 { continue }
+      total := total + count
+    }
+  }
+
+  fun safe() {
+    try { risky() } recover (e) { status := e.message }
+  }
+
+  fun risky() { count := count / 0 }
+}

@@ -95,6 +95,7 @@ public static class ValueJson
         FieldKind.Vector => "vector",
         FieldKind.Quaternion => "quaternion",
         FieldKind.Duration => "duration",
+        FieldKind.Angle => "angle",
         FieldKind.Time => "time",
         FieldKind.Asset => "asset",
         FieldKind.Ref => "ref",
@@ -115,6 +116,7 @@ public static class ValueJson
         "vector" => FieldKind.Vector,
         "quaternion" => FieldKind.Quaternion,
         "duration" => FieldKind.Duration,
+        "angle" => FieldKind.Angle,
         "time" => FieldKind.Time,
         "asset" => FieldKind.Asset,
         "ref" => FieldKind.Ref,
@@ -199,12 +201,14 @@ public static class ValueJson
                 return Fail("Expected an integer.");
             case FieldKind.Float:
             case FieldKind.Duration:
+            case FieldKind.Angle:
             case FieldKind.Time:
                 if (number is { } d)
                 {
                     return type.Kind switch
                     {
                         FieldKind.Duration => new DurationValue(d),
+                        FieldKind.Angle => new AngleValue(d),
                         FieldKind.Time => new TimeValue(d),
                         _ => new FloatValue(d),
                     };

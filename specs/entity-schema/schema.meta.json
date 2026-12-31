@@ -36,7 +36,7 @@
       "properties": {
         "id": { "type": "integer", "minimum": 1, "maximum": 536870911, "description": "Permanent within the major version. 19000 to 19999 are reserved for the kernel." },
         "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*$" },
-        "type": { "type": "string", "description": "Canonical type text: bool, int, float, string, enum(NAME), color, vector, quaternion, duration, time, asset(KIND), ref(entity), ref(component), ref(iface:NAME), list(T), map(K, V), set(T)." },
+        "type": { "type": "string", "description": "Canonical type text: bool, int, float, string, enum(NAME), color, vector, quaternion, duration, angle, time, asset(KIND), ref(entity), ref(component), ref(iface:NAME), ref(resident), list(T), map(K, V), set(T)." },
         "default": { "description": "The value a new component starts with, in the bare form of the field's type. Absent means none." },
         "replication": { "enum": ["none", "lww", "keeper", "append", "sequence", "stream"], "default": "none", "description": "none: local to each client. lww, keeper, append, sequence: reliable content channel with that conflict rule. stream: the lossy channel, latest wins." },
         "unit": { "type": "string" },

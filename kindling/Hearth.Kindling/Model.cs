@@ -23,24 +23,46 @@ public enum PortKind
 }
 
 /// <summary>
-/// One typed value of an Ember. Phase 0 keeps the default as source text; Phase 1 compiles it.
+/// One typed value of an Ember. The default is kept as source text for the printer and compiled from
+/// <see cref="TextAt"/>, which is where it starts in the source.
 /// </summary>
-public sealed record ValueDecl(PortKind Kind, string Name, string Type, string? Default, SyncClass? Sync, Span At);
+public sealed record ValueDecl(PortKind Kind, string Name, string Type, string? Default, SyncClass? Sync, Span At)
+{
+    public Span? TextAt { get; init; }
+}
 
-/// <summary>An event the Ember raises. Parameters are names only; their types come with the catalogue in Phase 1.</summary>
+/// <summary>An event the Ember raises, with `name: Type` parameters.</summary>
 public sealed record EventDecl(string Name, IReadOnlyList<string> Params, Span At);
 
 /// <summary>A declaration that this Ember writes one property. The only way logic writes a property.</summary>
-public sealed record DriveDecl(string Target, string Expression, Span At);
+public sealed record DriveDecl(string Target, string Expression, Span At)
+{
+    public Span ExpressionAt { get; init; }
+}
+
+/// <summary>Where a body sits in the source, so a fault in it names the line and column the author sees.</summary>
+/// <remarks>The first line starts at <see cref="FirstColumn"/>; the lines are kept as written, indentation included.</remarks>
+public sealed record BodySource(int FirstLine, int FirstColumn, string Text);
 
 /// <summary>A handler: a source event, an optional guard, and a body kept verbatim.</summary>
-public sealed record HandlerDecl(string Source, string? Parameter, string? Guard, string Body, Span At);
+public sealed record HandlerDecl(string Source, string? Parameter, string? Guard, string Body, Span At)
+{
+    public Span? GuardAt { get; init; }
+
+    public BodySource? Origin { get; init; }
+}
 
 /// <summary>A function local to the Ember.</summary>
-public sealed record FunctionDecl(string Name, IReadOnlyList<string> Params, string Body, Span At);
+public sealed record FunctionDecl(string Name, IReadOnlyList<string> Params, string Body, Span At)
+{
+    public BodySource? Origin { get; init; }
+}
 
-/// <summary>A fixture. Phase 0 keeps the given, when and expect lines verbatim.</summary>
-public sealed record TestDecl(string Name, IReadOnlyList<string> Lines, Span At);
+/// <summary>A fixture: its given, when and expect lines, kept verbatim.</summary>
+public sealed record TestDecl(string Name, IReadOnlyList<string> Lines, Span At)
+{
+    public BodySource? Origin { get; init; }
+}
 
 /// <summary>A Chisel script block whose parameters are Kindling values. Kept verbatim in Phase 0.</summary>
 public sealed record ShapeDecl(IReadOnlyList<string> Params, IReadOnlyList<string> Lines, Span At);
@@ -103,5 +125,6 @@ public static class Keywords
     {
         "ember", "pack", "param", "input", "output", "event", "state", "signal", "drive", "on", "fun", "test", "shape",
         "needs", "implements", "sync", "when", "given", "expect", "recover", "true", "false", "none", "if", "then", "else",
+        "and", "or", "not", "use", "while", "foreach", "in", "break", "continue", "try", "return", "provide",
     };
 }

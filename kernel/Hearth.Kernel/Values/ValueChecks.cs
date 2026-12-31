@@ -24,6 +24,8 @@ public static class ValueChecks
                 return value is FloatValue ? value : Fail("Expected a number.", path);
             case FieldKind.Duration:
                 return value is DurationValue ? value : Fail("Expected a duration in seconds.", path);
+            case FieldKind.Angle:
+                return value is AngleValue { Radians: var radians } && double.IsFinite(radians) ? value : Fail("Expected an angle in radians.", path);
             case FieldKind.Time:
                 return value is TimeValue ? value : Fail("Expected a time in seconds.", path);
             case FieldKind.String:
@@ -122,6 +124,7 @@ public static class ValueChecks
         FieldKind.Vector => FieldType.Vector,
         FieldKind.Quaternion => FieldType.Quaternion,
         FieldKind.Duration => FieldType.Duration,
+        FieldKind.Angle => FieldType.Angle,
         FieldKind.Time => FieldType.Time,
         FieldKind.Asset => FieldType.AssetOf("any"),
         FieldKind.Ref => FieldType.RefToEntity(),

@@ -232,4 +232,29 @@ public class WorldTests
         Assert.DoesNotContain(lamp.Id, room.Children);
         Assert.Empty(world.ReferencedBy(lamp.Id));
     }
+
+    [Fact]
+    public void A_resident_reference_names_a_resident_and_no_element_does()
+    {
+        var (world, maker, room) = Scene.Build();
+        var schema = SchemaJson.Parse("""
+            {"name":"test.hinge","major":1,"minor":0,"fields":[
+              {"id":1,"name":"lastUser","type":"ref(resident)","relation":{"kind":"link","cardinality":"one","onRemoved":"clear"}},
+              {"id":2,"name":"target","type":"ref(entity)","relation":{"kind":"link","cardinality":"one","onRemoved":"clear"}}]}
+            """).Value;
+        Assert.True(world.Schemas.Register(schema).IsOk);
+        var hinge = Scene.Attach(world, room, "test.hinge", maker.Id);
+        var lastUser = Scene.Field(schema, "lastUser");
+        var target = Scene.Field(schema, "target");
+
+        var written = world.Commit(new SetField(hinge.Id, lastUser, new RefValue(maker.Id.Id)), maker.Id, LayerId.Session);
+        var stranger = world.Commit(new SetField(hinge.Id, lastUser, new RefValue(ElementId.New())), maker.Id, LayerId.Session);
+        var asEntity = world.Commit(new SetField(hinge.Id, target, new RefValue(maker.Id.Id)), maker.Id, LayerId.Session);
+
+        Assert.True(written.IsOk, written.IsError ? written.Error.ToString() : "ok");
+        Assert.Equal(new RefValue(maker.Id.Id), hinge.Fields.Get(lastUser));
+        Assert.Equal(ErrorCode.NotFound, stranger.Error.Code);
+        Assert.Contains("does not exist", stranger.Error.Message);
+        Assert.Equal(ErrorCode.NotFound, asEntity.Error.Code);
+    }
 }
