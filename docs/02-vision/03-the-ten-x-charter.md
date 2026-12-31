@@ -2,8 +2,8 @@
 title: "The 10x charter"
 volume: vision
 status: draft
-version: "0.1"
-updated: 2026-12-29
+version: "0.2"
+updated: 2026-12-31
 ---
 
 # The 10x charter
@@ -38,6 +38,13 @@ The commitments fall into three groups. **Structure** commitments fix how worlds
 |---|---|---|---|---|
 | 11 | Frame rate and session size | Users reported lag at 6 to 8 avatars before August 2025. Every change syncs to everyone. | **20 avatars at 90 Hz** in PC VR on the reference PC. **100 residents** per headless host. | Frame-time benchmark with p99 under 11 ms. Load test with scripted agents. |
 | 12 | Cost of a live agent | Hosted voice agents run about $4 to $19 per hour. Idle cost is unbounded. | Idle cost **near zero**. Active conversation **under $2 per hour** at platform rates. | Metering per resident-hour. Idle residents show zero model calls. |
+
+**The reference PC.** Commitment 11 measures on "the reference PC". From 2026-12-31 it is a
+desktop with a graphics card of the GeForce RTX 3060 class or better, a desktop processor of
+2020 or later with eight cores or more, 32 GB of memory, and a Valve Index at SteamVR's 100
+percent: 2016 by 2240 pixels per eye at 90 Hz. Development happens on less. The first renderer
+measurements were taken on a 2020 laptop with a mobile RTX 2070 Super, and they are labelled as
+that machine's ([results](../05-product/09-renderer-spike-results.md)).
 
 ## Two further commitments
 

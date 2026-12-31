@@ -12,7 +12,7 @@ Each record captures one decision that would be expensive to reverse: the contex
 
 | Number | Decision | Confirmed at | Depends on |
 |---|---|---|---|
-| [0001](0001-kernel-first-renderer-pluggable.md) | Kernel first, renderer pluggable. Godot is the first backend, Unity the fallback. | Gate G1, after the renderer spike | Engine research |
+| [0001](0001-kernel-first-renderer-pluggable.md) | Kernel first, renderer pluggable. Godot is the first backend, Unity the fallback. | Gate G1, closed on 2026-12-31 | Engine research |
 | [0002](0002-open-kernel-and-ip-posture.md) | Open kernel and protocols, official cloud as one implementation, independent implementation, provenance on records. | Legal review of licence text | Your choice of openness |
 | [0003](0003-schema-first-entity-model.md) | Schemas as data, field IDs forever, relations, Prototypes with overrides, layers, migrate never break. | Protocol v1 frozen at gate G2 | Prior-art research |
 | [0004](0004-behaviours-as-typed-ports-with-text-duality.md) | Embers with typed ports, four wiring rules, Kindling as the text twin, reactive sandboxed execution. | Kindling grammar frozen at gate G2 | Your pain point: node wiring |

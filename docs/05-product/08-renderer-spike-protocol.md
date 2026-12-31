@@ -31,10 +31,11 @@ avatar design leaves the per-avatar budget "to be fixed by the Phase 0 benchmark
 2. Does it hold 90 Hz with the charter's 20?
 3. What does one avatar cost, and where does the cost go?
 
-**The reference PC is not defined anywhere in these documents.** The charter measures "on the
-reference PC" without saying which. Every number here is from the one machine available, named
-under *The machine*. Fixing what the reference PC is remains an open decision, and these numbers
-are a statement about this laptop, not about the reference PC.
+**The reference PC was undefined when these numbers were taken.** The charter measures "on the
+reference PC" and, until 2026-12-31, did not say which; it now does
+([charter](../02-vision/03-the-ten-x-charter.md)). Every number here is from the one machine
+available, a 2020 laptop named in the results' provenance. They are a statement about that
+laptop, not about the reference PC, and they have not been taken on it.
 
 ## The scene
 

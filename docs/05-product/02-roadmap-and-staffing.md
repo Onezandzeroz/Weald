@@ -2,8 +2,8 @@
 title: "Roadmap and staffing"
 volume: product
 status: draft
-version: "0.1"
-updated: 2026-12-29
+version: "0.2"
+updated: 2026-12-31
 ---
 
 # Roadmap and staffing
@@ -53,13 +53,15 @@ Dates in the chart assume a start on 1 February 2027. Shift them as a block.
 | Chisel spike | Bind Sculta's C ABI from .NET at a pinned commit. Reproduce a subset of its benchmark with one model. Measure evaluation time, memory and export round trips |
 | Murmur spike | Run Handy's engine in a worker process on a CPU-only machine. Measure time to first partial and to final text. Kill the worker mid-utterance and time the restart |
 
-**Gate G1, end of week 4.** The renderer decision. Godot stays the first backend if the spike holds 90 Hz at the target avatar count with frame time p99 under 11 ms, or within 30% of the Unity result. Otherwise Unity becomes the backend and the Godot work stops at the protocol boundary.
+**Gate G1, end of week 4.** The renderer decision. Godot stays the first backend if the spike holds 90 Hz at the target avatar count with frame time p99 under 11 ms, or within 30% of the Unity result. Otherwise Unity becomes the backend and the Godot work stops at the protocol boundary. **Closed on 2026-12-31 with Godot as the first backend** ([decision 0001](../06-decisions/0001-kernel-first-renderer-pluggable.md)): at 20 avatars the rule held on both halves; at 50 the worst run missed on the laptop the spike had, and the Unity comparison was held for Phase 1, against real avatars.
 
 **Staff.** Two or three engineers with AI-assisted development. One of them should have written Rust, because the two native engines build from source. A product designer for two days a week. Counsel on retainer.
 
 ## Phase 1: Living Kernel. Four months.
 
 **Purpose.** A world that exists, replicates, saves and hosts agents, with no headset involved. Everything is driven from the desktop client and Studio.
+
+**Carried in from Phase 0 on 2026-12-31.** From the renderer spike: the attribution of a rare frame stall at 50 avatars, and a frame budget rule that leaves a full room a quarter of the frame to spare. The Unity comparison against real avatars. The rows Phase 0 closed without, by decision, stay open beside this phase: the measurement week, the voice and Murmur spikes, the proof of process study, the legal review and the C ABI binding for Chisel.
 
 | Work | Output |
 |---|---|

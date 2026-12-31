@@ -2,7 +2,7 @@
 title: "Renderer spike: results"
 volume: product
 status: draft
-version: "0.3"
+version: "0.4"
 updated: 2026-12-31
 ---
 
@@ -20,8 +20,9 @@ the worst two percent over the 11.1 ms line. On the headset two runs of three he
 third dropped to half rate for a third of a second: 24 late frames in 1,777, 1.4 percent of them.
 A longer sample then held 50 avatars at 90 Hz for three minutes without a late frame.
 So at 50 the worst run misses under the roadmap's percentile rule and under the protocol's stricter
-one, on both halves, and two runs in three pass on each. The decision is the user's, and is framed
-under *The rule, and the decision*.
+one, on both halves, and two runs in three pass on each. The decision was taken on 2026-12-31: Godot
+stays, and 50 avatars on this laptop is recorded as a miss. *The rule, and the decision* holds
+both readings.
 
 ## Provenance
 
@@ -271,12 +272,17 @@ from that letter, and here is the case for it.
 - Closing G1 carries three things into Phase 1, none of them a renderer's: a budget rule that
   leaves a full room a quarter of the frame to spare, which this scene does not have at 50 on a
   GPU of this class; the attribution of the long stall; and the charter's "reference PC", which
-  is still undefined. A GPU of the RTX 3060 class or better in a desktop would be my proposal
-  for it: twice this laptop's, roughly, and common enough to design to.
+  was undefined until the decision below.
 
 What would change this: if the roadmap's clause is to hold to the letter, the Unity comparison
   runs next and the gate waits for it. That is a decision about the rule, not about the numbers,
   and it is yours.
+
+**Decided, 2026-12-31.** Godot stays the first backend and G1 is closed
+([decision 0001](../06-decisions/0001-kernel-first-renderer-pluggable.md)). The Unity comparison is
+held for Phase 1, against real avatars. The reference PC is defined in the charter: a desktop
+with a graphics card of the GeForce RTX 3060 class or better, a class above this laptop's mobile
+chip, not twice it. The stall's attribution and the budget rule go into Phase 1's plan.
 
 ## What the recording taught about recording
 
@@ -327,16 +333,16 @@ reached the user's screen once.
 - On the Index through SteamVR at the reference setting, 20 avatars held 90 Hz through 43,216
   frames without a late one, and 50 through all but 28 of 43,178, a third of a second at half
   rate in the worst run. The charter's commitment 11 holds on this headset, for this scene.
-- The charter's "reference PC" is undefined. These numbers describe this laptop and this headset.
+- The charter's "reference PC" is defined in the charter since 2026-12-31. These numbers still
+  describe this laptop and this headset, and have not been taken on it.
 
 ## Not done here
 
 - The subjective pass with the headset worn, after the numbers.
 - Monado, which is not installed.
-- The Unity comparison. At 50 avatars on this laptop Godot misses the absolute target, so the
-  roadmap's letter calls for it; whether it runs is the gate's decision, under *The rule, and the
-  decision*.
-- The attribution of the long stall at 50 avatars, which the frame log does not reach.
-- The charter's "reference PC", which no document defines.
+- The Unity comparison, which the roadmap's letter calls for on a miss and which is held for
+  Phase 1, against real avatars.
+- The attribution of the long stall at 50 avatars, which the frame log does not reach. It is a
+  Phase 1 row.
 - Real avatars. The mannequin has no toon shader, outlines, layered clothing, spring bones or
   blendshapes, so the per-avatar number is a floor.

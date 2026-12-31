@@ -17,7 +17,6 @@ import argparse
 import csv
 import gzip
 import json
-import os
 import shutil
 import statistics
 import subprocess
@@ -28,7 +27,6 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parent
 REPO = PROJECT.parent.parent
 DEFAULT_GODOT = Path(r"C:\Users\Jesst\AIALL\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe")
-DOTNET_ROOT = Path.home() / ".dotnet"
 
 COUNTS = (0, 10, 20, 50)
 WARMUP_SECONDS, RUN_SECONDS = 15, 30
@@ -37,11 +35,6 @@ WARMUP_SECONDS, RUN_SECONDS = 15, 30
 # early in the warm-up, where nothing is measured, and the late one after the last measured frame.
 EARLY_SHOT_FRAME = 60
 CLOCK_COUNTER = r"\Processor Information(*)\% Processor Performance"
-
-
-def environment() -> dict:
-    """The process environment Godot needs on this machine: the per-user .NET runtime."""
-    return dict(os.environ, DOTNET_ROOT=str(DOTNET_ROOT))
 
 
 def nominal_mhz() -> int:
@@ -75,7 +68,8 @@ def sampled_run(command: list[str], out: Path) -> subprocess.CompletedProcess:
     sampler = subprocess.Popen(["typeperf", CLOCK_COUNTER, "-si", "1", "-sc", str(RUN_SECONDS + 4), "-o", str(clock_samples)],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        return subprocess.run(command, capture_output=True, text=True, errors="replace", env=environment(), timeout=RUN_SECONDS + 120)
+        # Godot finds the machine-wide .NET SDK on the PATH; nothing in the environment is overridden.
+        return subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=RUN_SECONDS + 120)
     finally:
         # The sampler outlives a full run by a few seconds. A run that ended early must not sit
         # waiting for it: that wait once hid the failure message behind its own timeout.

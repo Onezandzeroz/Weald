@@ -1,16 +1,15 @@
 ---
 title: "ADR 0001: Kernel first, renderer pluggable"
 volume: decisions
-status: proposed
-version: "0.1"
-updated: 2026-12-29
+status: accepted
+version: "0.2"
+updated: 2026-12-31
 ---
 
 # ADR 0001: Kernel first, renderer pluggable
 
-**Status.** Proposed. Confirmed at gate G1 after the month-one renderer spike. The spike has been run
-and its numbers are in the [results](../05-product/09-renderer-spike-results.md); the gate's decision is
-still to be made against them.
+**Status.** Accepted on 2026-12-31, at gate G1, on the evidence of the
+[renderer spike](../05-product/09-renderer-spike-results.md). Godot is the first renderer backend.
 
 ## Context
 
@@ -37,6 +36,34 @@ Hearth's first audience is AI residents and their developers. Almost everything 
 5. **Physics, audio, input, asset import and transport are adapters** behind kernel interfaces. The kernel never names a physics engine or a transport library.
 
 **Pass rule for the spike.** Godot stays the first backend if it holds 90 Hz at the target avatar count with frame time p99 under 11 ms, or within 30% of the Unity result. Otherwise Unity becomes the backend, and the Godot work stops at the protocol boundary.
+
+## What the spike found
+
+The spike ran on the one machine available, a 2020 laptop with a mobile RTX 2070 Super and a
+Valve Index, at the reference setting of 90 Hz with 2016 by 2240 pixels per eye
+([results](../05-product/09-renderer-spike-results.md)). Godot 4.8 hosted the kernel in its
+process and drew the scene from packets across the presentation contract alone.
+
+| Avatars | Desktop, worst of three runs | Headset, worst of three runs |
+|---|---|---|
+| 20, the charter's count | frame interval p99 7.89 ms, no late frame | no late frame in 43,216 across the day's samples |
+| 50, the spike's count | p99 11.33 ms, two percent over, in one run of three | 24 late frames in one run of three, a third of a second at half rate |
+
+The rule holds at 20 avatars on both halves. At 50 the worst run misses on both, by the letter
+of the rule, and two runs in three pass on each. The contract boundary costs 39 to 56 µs per
+avatar per frame, and the late frames came with the contract's work at its usual size: what is
+at the limit is the GPU's budget for 50 avatars at 9 million pixels on that laptop.
+
+**The Unity comparison was not run, by decision.** The rule sends a miss to it. The decision
+was taken that the comparison costs less and says more in Phase 1, against real avatars: the
+kernel cannot run inside Unity's runtime, so it would go out of process first, and the renderer
+is the replaceable part by this record's own design. The comparison is held for Phase 1, and
+this record is reopened if it shows Unity drawing the same scene much leaner.
+
+**Carried into Phase 1 from the spike:** a frame budget rule that leaves a full room a quarter
+of the frame to spare, which 50 avatars do not have on a GPU of that class; the attribution of
+a rare stall of 80 to 125 ms at 50 avatars, which the frame log does not reach; and a pose
+stream of pooled structs, to cut the codec's dearest phase.
 
 ## Consequences
 
