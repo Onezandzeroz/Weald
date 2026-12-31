@@ -3,7 +3,7 @@ title: "Phase 0 log"
 volume: product
 status: draft
 version: "0.1"
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Phase 0 log
@@ -23,7 +23,7 @@ by decision; what it needs is named for when it resumes), **not started**.
 |---|---|---|---|
 | Measurement week | **blocked** | Nothing yet. I write the protocol. | Needs a person with Resonite. Its purpose is to learn what to beat, not to prove a claim: the 10x is a standard the work is held to. |
 | Specifications v0 | **done** | Five specs under `specs/`: entity-schema (meta-schema, 17 vectors), presentation (layout, 5 golden-byte vectors), threshold (wire contract), replication (wire contract, envelope, event encoding), kindling (EBNF, printer rules, 8 vectors). | 9 + 8 + 4 + 9 vector and contract tests read the vectors, so spec and code cannot drift. |
-| Renderer spike | **in progress** | [The protocol](08-renderer-spike-protocol.md) (v1.1) and [the desktop results](09-renderer-spike-results.md). Godot 4.8 .NET draws 50 skinned, animated avatars from packets the kernel builds and the real codec encodes and decodes every frame. On this laptop, at its sustained clock, worst of three runs: frame p99 8.31 ms at 50 avatars and 4.57 ms at 20, zero late frames, both under the 11.1 ms rule. The renderer-agnostic contract costs 46 µs per avatar per frame here. | The gate's headset half is open. The spike runs through OpenXR (`--xr --pin`) once the Index is plugged in and SteamVR is up, headset on the desk. The Unity comparison runs only if the headset run misses. The charter's "reference PC" is undefined; that is an open decision before the gate can close. |
+| Renderer spike | **in progress** | [The protocol](08-renderer-spike-protocol.md) (v1.2) and [the results](09-renderer-spike-results.md). Godot 4.8 .NET draws 50 skinned, animated avatars from packets the kernel builds and the real codec encodes and decodes every frame. Desktop, sustained clock, worst of three runs: frame p99 8.31 ms at 50 avatars and 4.57 ms at 20, zero late frames. Headset, Index on SteamVR at its defaults of 120 Hz and 2016 by 2240 per eye, a harder setting than the reference one: 20 avatars hold 120 Hz with zero late frames in three runs of 20 seconds; 50 drops frames in bursts, 23 in the worst run. The renderer-agnostic contract costs 46 µs per avatar per frame here. | **Open at 50 on the headset:** the reference setting, 90 Hz at 100 percent, has not been run; it needs two SteamVR settings and four minutes. The Unity comparison runs only if that run misses. The charter's "reference PC" is undefined; that is an open decision before the gate can close. |
 | Kernel skeleton | **done** | Entity tree, components, relations with the three on-removed rules, opinion layers, the one front door, permissions across four sources, the chronicle with replay, canonical form and content hash, the signals-first reactive core with the 60 Hz five-phase tick loop, records and stores, the packet builder, the headless host. `dotnet test` is green headless with no renderer. | 114 kernel tests; charter commitments 3, 4, 5, 6, 7, 9 and replay are tests; architecture rules are checked against compiled metadata. |
 | Voice spike | **deferred** | Nothing. | By decision: speech-to-text is not needed now; API keys come later. |
 | Proof of process study | **not started** | The questions are listed in the research. | Needs a researcher and provider contacts. |
@@ -114,13 +114,15 @@ Also 2026-12-29.
 
 ## The gate
 
-**Gate G1** (the renderer decision, end of week 4) is **open, its desktop half passed**. On this
-laptop, at its sustained clock, Godot 4.8 draws 50 skinned avatars at the headset's pixel count with
-frame p99 at 8.31 ms and no late frames, from packets across the frozen contract
-([results](09-renderer-spike-results.md)). The headset half needs the Index on SteamVR with the
-headset on the desk, and is the next step: a desktop pass is necessary and not sufficient. Two
-things must be settled before the gate can close: the charter's "reference PC" is undefined, and
-the Unity comparison runs only if the headset run misses the absolute rule.
+**Gate G1** (the renderer decision, end of week 4) is **open**. Its desktop half holds on this
+laptop: Godot 4.8 draws 50 skinned avatars at the headset's pixel count with frame p99 at 8.31 ms
+and no late frames, from packets across the frozen contract. Its headset half is half settled
+([results](09-renderer-spike-results.md)): on the Index, 20 avatars, the charter's count, hold
+120 Hz with no late frame at SteamVR's defaults, which are harder than the reference setting; 50
+avatars, the roadmap's count, drop frames in bursts at those defaults, and the reference setting
+of 90 Hz at 100 percent has not been run. That run is the next step. Three things must be settled
+before the gate can close: the reference-setting run at 50; the charter's "reference PC", which
+is undefined; and the Unity comparison, which runs only if the reference run misses.
 
 ## Environment note
 

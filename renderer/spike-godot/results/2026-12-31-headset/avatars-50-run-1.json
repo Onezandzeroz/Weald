@@ -1,0 +1,61 @@
+{
+  "frames": 4189,
+  "frames_before_measurement": 1787,
+  "measured_frames": 2402,
+  "refresh_hz": 120,
+  "measured_seconds": 20.011806200000034,
+  "late_frame_after_ms": 12.5,
+  "animated_seconds": 35.15190887451172,
+  "wall_seconds": 35.0042353,
+  "late_frames": 1,
+  "interval_ms": {
+    "p50": 8.3324,
+    "p95": 8.4706,
+    "p99": 8.5488,
+    "max": 12.6626
+  },
+  "gpu_ms": {
+    "p50": 0,
+    "p95": 0,
+    "p99": 0,
+    "max": 0
+  },
+  "build_ms": {
+    "p50": 0.5177,
+    "p95": 0.7561,
+    "p99": 0.9839,
+    "max": 1.4241
+  },
+  "encode_ms": {
+    "p50": 0.4026,
+    "p95": 0.5124,
+    "p99": 0.5985,
+    "max": 0.8125
+  },
+  "decode_ms": {
+    "p50": 0.5372,
+    "p95": 0.9072,
+    "p99": 1.2886,
+    "max": 2.5965
+  },
+  "apply_ms": {
+    "p50": 0.3934,
+    "p95": 0.5942,
+    "p99": 0.8151,
+    "max": 1.5966
+  },
+  "draw_calls": 262,
+  "primitives": 6127050,
+  "node_pose_changes": 4189,
+  "tracked_pose_replaced": 4189,
+  "skeleton_version_first_frame": 56,
+  "skeleton_version_last_frame": 56,
+  "pose_probe": "left upper leg of avatar 0, bone 28",
+  "cpu_clock": {
+    "warmup_min_mhz": 3976,
+    "min_mhz": 3254,
+    "p50_mhz": 3853,
+    "max_mhz": 4048
+  },
+  "eye": "2016x2240"
+}

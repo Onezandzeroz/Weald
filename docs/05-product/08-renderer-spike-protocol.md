@@ -2,16 +2,17 @@
 title: "Renderer spike: measurement protocol"
 volume: product
 status: draft
-version: "1.1"
-updated: 2026-12-30
+version: "1.2"
+updated: 2026-12-31
 ---
 
 # Renderer spike: measurement protocol
 
 The rule for gate G1 is fixed here, before any run is recorded, so a result cannot bend the rule.
 The risk register says "G1 rule fixed first" ([risks](04-risks-and-mitigations.md)); this is that.
-Version 1.1 adds two rules that the first recorded matrix forced: a run measures a machine's
-sustained state, and a run must show that its avatars moved.
+Version 1.1 added two rules that the first recorded matrix forced: a run measures a machine's
+sustained state, and a run must show that its avatars moved. Version 1.2 records what a headset
+run measures with, the runtime's refresh rate and eye size, and names the reference setting.
 
 ## The question
 
@@ -84,36 +85,50 @@ Godot --xr-mode off --path renderer/spike-godot --resolution 1920x1080 ++ --seco
       --avatars=50 --frames-out=<csv> --shot=<early.png>@60 --shot=<late.png>
 ```
 
-A headset run renders through OpenXR on SteamVR with the Index on the desk, not worn, its view
-pinned at the standing pose so the crowd fills it whatever way the headset lies. Stereo, the real
-compositor, the real pacing. SteamVR's render resolution is set to 100 percent and recorded.
+A headset run renders through OpenXR on SteamVR with the Index on the desk, not worn. The view
+is the headset's own tracked camera with its pose replaced at the standing pose each frame, so
+the crowd fills it whatever way the headset lies; a stereo viewport refuses any other camera.
+Stereo, the real compositor, the real pacing. `renderer/spike-godot/run_headset.py` runs it.
 
 ```
 Godot --xr-mode on --path renderer/spike-godot ++ --xr --pin --seconds=35 --warmup-seconds=15 --avatars=50
 ```
 
+**A headset run takes what the runtime gives it and records both.** The engine does not report
+the refresh rate, so the run reads it off the pacing of its own warm-up frames: the compositor
+releases one frame per refresh period, and their median interval is that period. The eye size
+comes from the runtime. A late frame is one and a half periods at that rate.
+
+**The reference setting is 90 Hz at 100 percent**, 1440 by 1600 per eye: the charter's refresh
+and the panel's pixels. SteamVR's defaults for the Index are 120 Hz at 150 percent, 2016 by 2240
+per eye, with a quarter less time per frame and twice the pixels. That is a harder setting. A pass
+there covers the reference setting. A miss there settles nothing about the reference setting,
+which must then be run on its own.
+
 The project enables OpenXR, so a run says which it wants: `--xr-mode off` for the desktop, `on` for
 the headset. Without a runtime, a headset run reports that and exits; it cannot block on a dialog.
 
 Each configuration runs three times. A run's evidence is its setup line with the run's exact
-parameters, its summary of percentiles as JSON, its per-frame CSV, its CPU clock per second, and
-two shots. All are kept under `renderer/spike-godot/results/`, named by date and configuration.
-The laptop is otherwise idle.
+parameters, its summary of percentiles as JSON, its per-frame CSV and its CPU clock per second.
+Desktop runs add two shots. All are kept under `renderer/spike-godot/results/`, named by date,
+setting and configuration. The laptop is otherwise idle.
 
 **The shots are taken outside the measured window.** Reading a frame back to the CPU stalls the
 loop for a fifth of a second. The first matrix put a shot at frame 150, inside the measurement,
 and every configuration showed one late frame of 166 to 260 milliseconds, the empty room included.
 The early shot is now taken in the warm-up and the late one after the last measured frame.
 
-**A run must show that its avatars moved.** Two shots from one run must differ, and the runner
-refuses the run if they match. The rule exists because it failed once: see *Runs before this
-version*.
+**A run must show that its avatars moved.** On the desktop, two shots from one run must differ,
+and the runner refuses the run if they match. On the headset, where the frame cannot be read
+back, the run counts the frames in which the node took a new pose for its probe bone, and the
+runner refuses a run where that is fewer than the measured frames. The rule exists because it
+failed once: see *Runs before this version*.
 
 ## Pass and fail
 
 | Check | Rule | Evidence |
 |---|---|---|
-| **G1, 50 avatars** | Headset: zero late frames in 1,800 measured frames (20 seconds at 90 Hz), and desktop: frame interval p99 under 11.1 ms with zero late frames | The worst of three runs in each |
+| **G1, 50 avatars** | Headset at the reference setting: zero late frames over 20 measured seconds, in every run; and desktop: frame interval p99 under 11.1 ms with zero late frames | The worst of three runs in each |
 | **Charter 11, 20 avatars** | The same rule at 20 avatars | The worst of three runs in each |
 | **Per-avatar cost** | The slope of the median desktop frame interval against avatar count at 0, 10, 20 and 50 | Three runs at each count |
 | **Unity comparison** | Run only if Godot misses G1: the same scene in Unity, within 30 percent | Not in this protocol's runs |
@@ -131,12 +146,17 @@ the headset run.
 - The kernel is in the Godot process. The codec is measured; a transport is not.
 - Fifty avatars fill one view from 2.5 to 9 metres with no culling by distance or relevance. This
   is the worst case for a single view, not a typical one.
-- The Index runs at 90 Hz here. Its faster modes are not tested.
+- **GPU time is not available on the headset.** The engine's timer queries report nothing for the
+  stereo path, so a headset run has its pacing and its CPU phases, and no GPU number. Where a
+  headset frame goes wrong, the GPU can only be inferred.
+- A desktop run is mono and unpaced. A headset run draws the scene twice. And because the
+  compositor lets the processor rest between frames, a paced client runs at a higher clock than the
+  uncapped proxy: 3.7 to 4.2 GHz against 2.8 to 3.1 in the sustained desktop runs. The proxy's
+  CPU times are therefore pessimistic for a client at 90 Hz and its GPU times optimistic.
 - Monado is not installed, so SteamVR is the only runtime measured.
-- With the headset on the desk, SteamVR may pause an application it sees as not worn. If a run's
-  frame count shows that, the headset is worn for the measured runs, with the user's agreement.
-- A desktop run is mono. A headset run draws the scene twice, so its draw calls and vertex work
-  are double the proxy's, at the same pixel count.
+- With the headset on the desk, SteamVR presented normally on 2026-12-31; the runs were not
+  paused for the headset being unworn. Should a run ever be, its measured time falls short and
+  the runner refuses it.
 
 ## Runs before this version
 

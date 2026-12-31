@@ -1,16 +1,18 @@
 ---
-title: "Renderer spike: desktop results"
+title: "Renderer spike: results"
 volume: product
 status: draft
-version: "0.1"
-updated: 2026-12-30
+version: "0.2"
+updated: 2026-12-31
 ---
 
-# Renderer spike: desktop results
+# Renderer spike: results
 
-Numbers from one laptop, on one day, from the code at commit `91c428f`, recorded by the
-[measurement protocol](08-renderer-spike-protocol.md) at version 1.1. They are the desktop half of
-gate G1. The headset half has not been run. No charter target is called met by them.
+Numbers from one laptop and one headset, on two days, recorded by the
+[measurement protocol](08-renderer-spike-protocol.md): the desktop half of gate G1 at commit
+`91c428f`, and a first headset run at commit `af817b4`, taken at SteamVR's defaults rather than
+at the protocol's reference setting. They are a statement about this machine. No charter target is
+called met by them.
 
 ## Provenance
 
@@ -59,7 +61,8 @@ before the next frame begins.
 | G1, 50 avatars | interval p99 under 11.1 ms, zero late frames | **p99 8.31 ms, 0 late. Pass, with a quarter of the budget to spare** |
 | Charter 11, 20 avatars | the same | **p99 4.57 ms, 0 late. Pass, with more than half to spare** |
 
-The headset half of both is open. A desktop pass is necessary and not sufficient.
+The headset half is under *Headset results*: passed at 20 above the reference setting,
+unsettled at 50. A desktop pass is necessary and not sufficient.
 
 ### Per-avatar cost
 
@@ -74,6 +77,48 @@ thirty 39 µs. The contract boundary scales linearly, so the bend is in the engi
 share, and I have not traced it. One candidate is visible in the table: the processor ran at
 2816 MHz for the empty room and 3090 MHz with the full crowd, so the baseline was measured at a
 lower clock than the slope.
+
+## Headset results
+
+Recorded on 2026-12-31 with a Valve Index on SteamVR 2.19.7 through OpenXR, the headset on the
+desk and not worn, the view held at the standing pose. Three runs at each of 20 and 50 avatars;
+each 35 seconds, the first 15 discarded, 20 measured. Six runs. The evidence is under
+`renderer/spike-godot/results/2026-12-31-headset/`.
+
+**These were taken at SteamVR's defaults, not at the protocol's reference setting.** The runtime
+paced the loop at 120 Hz and asked for 2016 by 2240 pixels per eye. The reference setting is 90 Hz
+at 1440 by 1600 per eye. The defaults leave a quarter less time per frame and twice the pixels.
+
+The worst of three runs at each count, as the protocol requires:
+
+| Avatars | Late frames per run, 20 s | Worst | Frame interval p99 | Max | Rule | Result |
+|---:|---|---:|---:|---:|---|---|
+| 20 | 0, 0, 0 | 0 | 8.57 ms | 9.03 ms | zero late frames | **pass, at the harder setting** |
+| 50 | 1, 0, 23 | 23 | 12.14 ms | 16.97 ms | zero late frames | **miss, at the harder setting** |
+
+At 20 avatars every run held 120 Hz for its whole measured window: 2,402 frames in 20 seconds,
+the interval at 8.33 ms in every two-second block, the contract boundary at 0.70 ms a frame, the
+processor at 3.9 to 4.2 GHz. The charter's commitment 11 asks 20 avatars at 90 Hz; here they hold
+at 120 Hz with twice the pixels. That is the headset half of commitment 11, passed above what it
+asks.
+
+At 50 avatars the loop held 8.33 ms almost throughout, and dropped frames in one burst. In the
+third run, from frame 2212 to 2277, half a second, every phase of the contract's work ran about
+twice as long as usual: the build 1.27 ms against 0.63, the apply 1.2 against 0.5. All 23 late
+frames of that run fall inside that burst, and nowhere else. The first run had one late frame, the
+second none. A 50-avatar frame at this setting costs close to the whole 8.33 ms, and half a
+second of disturbance is enough to miss. **GPU time is not readable on the headset path**, so
+which half of the frame is at the limit is inference: the stereo frame has twice the pixels of the
+desktop proxy, whose GPU took 3.90 ms at 50 avatars, which puts a stereo frame near the budget.
+
+So the gate's headset half stands like this: **passed at 20 avatars above the reference setting;
+unsettled at 50.** A miss at the defaults says nothing about the reference setting, which has not
+been run on the headset. That run needs SteamVR set to 90 Hz and 100 percent and takes four
+minutes.
+
+The processor ran at 3.7 to 4.2 GHz in these runs, against 2.8 to 3.1 GHz in the uncapped desktop
+ones: the compositor lets it rest between frames. The desktop proxy's CPU times are therefore
+pessimistic for a paced client, and its GPU times optimistic.
 
 ## What the recording taught about recording
 
@@ -95,21 +140,33 @@ first matrix took one at frame 150, inside the measurement, and every configurat
 room included, showed one late frame of 166 to 260 ms. Shots are now taken in the warm-up and
 after the last measured frame.
 
+**A stereo viewport refuses a plain camera.** The first headset run drew nothing: with a
+single-view camera every frame logged "the current camera doesn't match the view count of the
+viewport", and the process then sat in its quit until it was killed. The pinned view is now the
+headset's own tracked camera with its pose replaced. Ending a run with the runtime's hard exit was
+no better: it fail-fasts when finalizers run under an engine being torn down, and the dialog
+reached the user's screen once.
+
 ## What this settles for Hearth
 
 - Godot 4.8, driven only by packets across the presentation contract, draws 50 skinned, animated
   avatars at the headset's pixel count on this laptop with frame p99 at 8.31 ms, mono. The
   renderer-agnostic contract costs 46 µs per avatar per frame on this CPU.
+- On the Index through SteamVR, the same scene holds 20 avatars at 120 Hz with twice the panel's
+  pixels, without a late frame in three runs of 20 seconds. The charter's commitment 11 holds on
+  this headset above what it asks.
+- At 50 avatars the gate is unsettled on the headset: at SteamVR's defaults the scene sits on the
+  edge of the frame and drops frames in bursts; the reference setting has not been run.
 - The decode is the dearest phase at 0.70 ms: the pose record is a class with two arrays, so
   2,750 poses allocate about 8,000 objects a frame on each side of the codec. A pose stream of
   pooled structs would cut that; it is a candidate for the contract's next minor version, to be
   decided in Phase 1 with the renderer's real needs known.
-- The charter's "reference PC" is undefined. These numbers describe this laptop.
+- The charter's "reference PC" is undefined. These numbers describe this laptop and this headset.
 
 ## Not done here
 
-- The headset run on the Index through SteamVR: the gate's other half. The spike has the path
-  (`--xr --pin`); it needs the headset plugged in and SteamVR running.
+- The headset run at the reference setting, 90 Hz at 100 percent: the one that decides G1 at 50
+  avatars. It needs two SteamVR settings changed and four minutes.
 - The subjective pass with the headset worn, after the numbers pass.
 - Monado, which is not installed.
 - The Unity comparison, which the roadmap runs only if Godot misses the absolute target.
