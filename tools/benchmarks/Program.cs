@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using Hearth.Kernel.Ids;
 using Hearth.Kernel.Model;
 using Hearth.Kernel.Chronicles;
+using Hearth.Kernel.Embers;
 using Hearth.Kernel.Persistence;
 using Hearth.Kernel.Presentation;
 using Hearth.Kernel.Reactive;
@@ -141,6 +142,62 @@ public static class Program
             }
         });
 
+        // 10. The same Door compiled from Kindling: a cold compile, an attach, a tick while it eases, and idle.
+        var doorHash = ContentHash.Of(door);
+        Bench("compile the Door Ember from Kindling, cold", 1, _ =>
+        {
+            EmberCompiler.Drop(doorHash);
+            if (EmberCompiler.Compile(door).IsError)
+            {
+                throw new InvalidOperationException("The Door vector did not compile.");
+            }
+        });
+
+        var doorWorld = World.Create();
+        var doorMaker = Resident.Human("Mira", Role.Maker);
+        doorWorld.Join(doorMaker);
+        var doorLoop = new TickLoop(doorWorld, new ReactiveGraph());
+        var doorRuntime = new EmberRuntime(doorLoop);
+        var doorProgram = EmberCompiler.Compile(door).Value;
+        var attaches = quick ? 20 : 100;
+        Bench("attach a Door Ember to a new entity", attaches, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                var owner = doorWorld.Commit(new AddEntity(doorWorld.Root, Name: "Door"), doorMaker.Id, LayerId.Session).Value.CreatedEntities[0];
+                doorWorld.Commit(new AddEntity(owner, Name: "Leaf"), doorMaker.Id, LayerId.Session);
+                if (doorRuntime.Attach(doorProgram, owner, doorMaker.Id).IsError)
+                {
+                    throw new InvalidOperationException("The Door did not attach.");
+                }
+            }
+        });
+
+        // One door opens and closes: 80 ticks, of which 72 have the smooth node, two signals and the drive at work.
+        var one = doorRuntime.Instances[0];
+        var open = doorProgram.FieldIds["open"];
+        var easingBefore = one.Nodes.Sum(static n => n.Evaluations);
+        var cycle = Bench("one Door opening then closing, 80 ticks", 1, _ =>
+        {
+            for (var half = 0; half < 2; half++)
+            {
+                doorWorld.Commit(new SetField(one.Component, open, new BoolValue(half == 0)), doorMaker.Id, LayerId.Session);
+                foreach (var __ in doorLoop.Run(40)) { }
+            }
+        });
+        var easingAfter = one.Nodes.Sum(static n => n.Evaluations);
+        Count("evaluations per tick while one Door eases", (easingAfter - easingBefore) / (double)(3 + Batches) / 80.0);
+        Count("us per tick while one Door eases", cycle / 1_000.0 / 80.0);
+
+        var idleDoorsBefore = doorRuntime.Instances.Sum(static i => i.Nodes.Sum(static n => n.Evaluations));
+        var idleDoors = quick ? 2_000 : 20_000;
+        Bench($"tick, {doorRuntime.Instances.Count:N0} idle Doors attached", idleDoors, n =>
+        {
+            foreach (var _ in doorLoop.Run(n)) { }
+        });
+        var idleDoorsAfter = doorRuntime.Instances.Sum(static i => i.Nodes.Sum(static n => n.Evaluations));
+        Count("evaluations per idle tick, Doors attached (0 expected)", (idleDoorsAfter - idleDoorsBefore) / (double)(3 + Batches) / idleDoors);
+
         Console.WriteLine();
         Console.WriteLine("Numbers are from this machine only. No charter target is claimed met by them.");
         return 0;
@@ -160,7 +217,8 @@ public static class Program
         Console.WriteLine();
     }
 
-    private static void Bench(string what, int inner, Action<int> body)
+    /// <summary>Times a body and reports it. Returns the median cost of one inner operation, in nanoseconds.</summary>
+    private static double Bench(string what, int inner, Action<int> body)
     {
         // Warm up: JIT everything the body touches.
         for (var i = 0; i < 3; i++)
@@ -181,6 +239,7 @@ public static class Program
         var median = samples[Batches / 2];
         var p95 = samples[(int)(Batches * 0.95)];
         Report(what, median, p95, inner);
+        return median;
     }
 
     private static void Count(string what, double value) => Console.WriteLine($"  {what,-52} {value,10:0.000} count");

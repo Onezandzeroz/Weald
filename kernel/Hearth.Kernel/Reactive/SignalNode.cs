@@ -40,8 +40,18 @@ public abstract class SignalNode
 
     public bool Dirty { get; internal set; }
 
-    /// <summary>Bumps on every evaluation, so readers can tell a fresh value from a stale one.</summary>
+    /// <summary>
+    /// Bumps when a node's value changes, so readers can tell a fresh value from a stale one. A node
+    /// clears <see cref="Changed"/> in <see cref="Evaluate"/> when its value stayed the same, and then
+    /// the version does not move: nothing downstream re-evaluates for it, and a delay that feeds itself stops.
+    /// </summary>
     public ulong Version { get; private set; }
+
+    /// <summary>
+    /// Whether the last evaluation changed the node's value. An evaluation clears it when the value stayed
+    /// the same; it is true again before the next evaluation starts.
+    /// </summary>
+    protected bool Changed { get; set; } = true;
 
     public long Evaluations { get; private set; }
 
@@ -79,6 +89,7 @@ public abstract class SignalNode
 
     internal void Run()
     {
+        Changed = true;
         try
         {
             Evaluate();
@@ -94,7 +105,11 @@ public abstract class SignalNode
             Status = new HearthError(ErrorCode.ExecutionError, exception.Message, Name);
         }
 
-        Version++;
+        if (Changed)
+        {
+            Version++;
+        }
+
         Evaluations++;
         Dirty = false;
     }

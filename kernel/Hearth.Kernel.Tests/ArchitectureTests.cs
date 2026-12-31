@@ -17,6 +17,8 @@ public class ArchitectureTests
 
     private static readonly Assembly Presentation = typeof(RenderPacket).Assembly;
 
+    private static readonly Assembly Grammar = typeof(Hearth.Kindling.Parser).Assembly;
+
     /// <summary>Every assembly a build of the kernel references, resolved from its own metadata.</summary>
     private static HashSet<string> ReferencesOf(Assembly assembly)
     {
@@ -45,14 +47,26 @@ public class ArchitectureTests
     }
 
     [Fact]
-    public void The_kernel_references_only_the_presentation_contract_and_the_base_class_library()
+    public void The_kernel_references_only_the_presentation_contract_the_grammar_and_the_base_class_library()
     {
         var references = ReferencesOf(Kernel);
         var framework = FrameworkAssemblies();
 
         Assert.Contains("Hearth.Presentation", references);
+        Assert.Contains("Hearth.Kindling", references);
         Assert.DoesNotContain("Hearth.Host", references);
-        Assert.All(references.Where(static r => r != "Hearth.Presentation"), name => Assert.Contains(name, framework));
+        Assert.All(references.Where(static r => r is not ("Hearth.Presentation" or "Hearth.Kindling")), name => Assert.Contains(name, framework));
+    }
+
+    [Fact]
+    public void The_grammar_is_a_leaf_and_links_no_kernel_types()
+    {
+        var references = ReferencesOf(Grammar);
+        var framework = FrameworkAssemblies();
+
+        Assert.DoesNotContain("Hearth.Kernel", references);
+        Assert.DoesNotContain("Hearth.Presentation", references);
+        Assert.All(references, name => Assert.Contains(name, framework));
     }
 
     [Fact]

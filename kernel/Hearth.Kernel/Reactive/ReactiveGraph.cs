@@ -21,8 +21,6 @@ public sealed class ReactiveGraph
 
     private readonly Dictionary<SignalNode, List<SignalNode>> _delayedBy = [];
 
-    private readonly Dictionary<SignalNode, ulong> _versionAtLastTick = [];
-
     private readonly List<SignalNode> _delayedPending = [];
 
     private bool _delayedInitialised;
@@ -94,7 +92,6 @@ public sealed class ReactiveGraph
             readers.Remove(node);
         }
 
-        _versionAtLastTick.Remove(node);
         _delayedPending.Remove(node);
         _delayedInitialised = false;
         _dirty.Remove(node);
@@ -221,7 +218,9 @@ public sealed class ReactiveGraph
 
     /// <summary>
     /// Called once at the start of every tick. Delay edges do not propagate dirty marks, so their
-    /// sources are marked here, which is the moment their previous-tick value becomes current.
+    /// readers are marked here, which is the moment the previous tick's values become current. The
+    /// readers were queued as their sources changed during the previous tick, so a tick in which no
+    /// delay source moved costs nothing here, however many the graph holds.
     /// </summary>
     public int BeginTick()
     {
@@ -247,33 +246,16 @@ public sealed class ReactiveGraph
         }
 
         _delayedPending.Clear();
-
-        // Remember where every delayed source stands at the start of the tick. The end of the tick
-        // compares against this, which is how "changed during the tick" is known.
-        foreach (var source in _delayedBy.Keys)
-        {
-            _versionAtLastTick[source] = source.Version;
-        }
-
         return marked;
     }
 
     /// <summary>
-    /// Called once at the end of every tick, after evaluation. A delayed read sees its source as it
-    /// stood at the end of the previous tick, so a source that changed during this tick marks its
-    /// delayed readers for the next one. A source that did not change costs nothing, which keeps
-    /// evaluation proportional to change. A feedback loop through a delay therefore advances exactly
-    /// once per tick, which is what makes <c>previous(x)</c> an accumulator.
+    /// Called once at the end of every tick, after evaluation. It closes the tick for the loop's
+    /// phases; the delayed readers of a source that changed were already queued by <see cref="Evaluate"/>
+    /// at the moment the source ran, so there is nothing left to compare here.
     /// </summary>
     public void EndTick()
     {
-        foreach (var (source, readers) in _delayedBy)
-        {
-            if (_versionAtLastTick.TryGetValue(source, out var seen) && seen != source.Version)
-            {
-                _delayedPending.AddRange(readers);
-            }
-        }
     }
 
     /// <summary>Mark everything dirty, for the first tick or after a graph edit.</summary>
@@ -314,8 +296,16 @@ public sealed class ReactiveGraph
         {
             if (node.Dirty)
             {
+                var version = node.Version;
                 node.Run();
                 ran++;
+
+                // A delay source that changed during this tick wakes its readers at the next one. Queued
+                // here, at the change, an idle graph has nothing to scan when the tick ends.
+                if (node.Version != version && _delayedBy.TryGetValue(node, out var readers))
+                {
+                    _delayedPending.AddRange(readers);
+                }
             }
         }
 

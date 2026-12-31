@@ -9,8 +9,8 @@
   "properties": {
     "name": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-zA-Z0-9]*)+$",
-      "description": "Dotted name with at least two segments, each starting lowercase: core.transform. The first segment is the module that owns the schema."
+      "pattern": "^[a-z][a-z0-9]*(\\.[a-zA-Z][a-zA-Z0-9]*)+$",
+      "description": "Dotted name with at least two segments: core.transform, hearth.doors.Door. The first segment starts lowercase and names the module that owns the schema; later segments may start either way, as an Ember compiled from Kindling does."
     },
     "major": { "type": "integer", "minimum": 1, "description": "A major version may change anything. Within one major, fields are add-only." },
     "minor": { "type": "integer", "minimum": 0 },

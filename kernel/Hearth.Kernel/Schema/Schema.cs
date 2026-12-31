@@ -12,7 +12,7 @@ namespace Hearth.Kernel.Schemas;
 /// </summary>
 public sealed record Schema
 {
-    public static readonly Regex NamePattern = new(@"^[a-z][a-z0-9]*(\.[a-z][a-zA-Z0-9]*)+$", RegexOptions.Compiled);
+    public static readonly Regex NamePattern = new(@"^[a-z][a-z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)+$", RegexOptions.Compiled);
 
     public static readonly Regex IdentifierPattern = new(@"^[a-z][a-zA-Z0-9]*$", RegexOptions.Compiled);
 

@@ -5,10 +5,11 @@
     <Description>The Hearth kernel: world model, reactive core, chronicle, persistence, Threshold. No engine types.</Description>
   </PropertyGroup>
 
-  <!-- The kernel references the presentation contract and the base class library, nothing else.
-       Architecture tests in Hearth.Kernel.Tests enforce this. -->
+  <!-- The kernel references the presentation contract and the Kindling grammar, which is a leaf, and
+       the base class library, nothing else. Architecture tests in Hearth.Kernel.Tests enforce this. -->
   <ItemGroup>
     <ProjectReference Include="..\..\presentation\Hearth.Presentation\Hearth.Presentation.csproj" />
+    <ProjectReference Include="..\..\kindling\Hearth.Kindling\Hearth.Kindling.csproj" />
   </ItemGroup>
 
   <!-- The normative schema meta-schema and the native schemas travel with the kernel so they cannot drift. -->
