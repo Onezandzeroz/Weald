@@ -13,6 +13,7 @@
   <Folder Name="/kernel/">
     <Project Path="kernel/Hearth.Kernel/Hearth.Kernel.csproj" />
     <Project Path="kernel/Hearth.Kernel.Tests/Hearth.Kernel.Tests.csproj" />
+    <Project Path="kernel/Hearth.SchemaGen/Hearth.SchemaGen.csproj" />
   </Folder>
   <Folder Name="/replication/">
     <Project Path="replication/Hearth.Replication/Hearth.Replication.csproj" />

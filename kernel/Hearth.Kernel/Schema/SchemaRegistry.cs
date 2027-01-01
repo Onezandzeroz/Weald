@@ -1,4 +1,3 @@
-using System.Reflection;
 using Hearth.Kernel.Errors;
 using Hearth.Kernel.Ids;
 
@@ -81,21 +80,19 @@ public sealed class SchemaRegistry
         _byNameAndMajor.Values.SelectMany(static majors => majors.Values).Select(static minors => minors[^1]).Where(schema => schema.ImplementsInterface(interfaceName));
 
     /// <summary>
-    /// Loads the native schemas this build ships, as JSON documents beside the kernel assembly.
-    /// Native and user schemas take the same path: data in, validated, registered.
+    /// Registers the native schemas this build ships, which the schema generator emitted from their
+    /// definitions under <c>Native</c> as the kernel compiled. Native and user schemas take the
+    /// same path: data in, validated, registered.
     /// </summary>
     public static Result<SchemaRegistry> CreateDefault()
     {
         var registry = new SchemaRegistry();
-        var assembly = typeof(SchemaRegistry).Assembly;
-        foreach (var name in assembly.GetManifestResourceNames().Where(n => n.EndsWith(".json", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+        foreach (var file in Native.NativeSchemas.All)
         {
-            using var stream = assembly.GetManifestResourceStream(name)!;
-            using var reader = new StreamReader(stream);
-            var registered = registry.RegisterJson(reader.ReadToEnd());
+            var registered = registry.RegisterJson(file.Json);
             if (registered.IsError)
             {
-                return Result<SchemaRegistry>.Fail(registered.Error.At(name));
+                return Result<SchemaRegistry>.Fail(registered.Error.At($"{file.Name} {file.Major}.{file.Minor}"));
             }
         }
 

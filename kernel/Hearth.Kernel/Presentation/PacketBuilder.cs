@@ -2,6 +2,7 @@ using System.Numerics;
 using Hearth.Kernel.Errors;
 using Hearth.Kernel.Ids;
 using Hearth.Kernel.Model;
+using Hearth.Kernel.Schemas;
 using Hearth.Kernel.Values;
 using Hearth.Presentation;
 
@@ -14,10 +15,6 @@ namespace Hearth.Kernel.Presentation;
 /// </summary>
 public static class PacketBuilder
 {
-    public const string MeshSchema = "core.mesh";
-
-    public const string LightSchema = "core.light";
-
     public static RenderPacket Build(World world, ulong frame, WorldView? view = null, bool fullReload = false)
     {
         var draws = new List<Draw>();
@@ -33,40 +30,40 @@ public static class PacketBuilder
                     continue;
                 }
 
-                if (component.SchemaName == MeshSchema && component.Get<AssetValue>("mesh") is { } mesh && !mesh.Hash.IsEmpty)
+                if (component.SchemaName == MeshSchema.Name && component.Get<AssetValue>(MeshSchema.MeshName) is { } mesh && !mesh.Hash.IsEmpty)
                 {
-                    var material = component.Get<AssetValue>("material");
+                    var material = component.Get<AssetValue>(MeshSchema.MaterialName);
                     var flags = DrawFlags.None;
-                    if (component.Get<BoolValue>("castsShadow")?.Item == true)
+                    if (component.Get<BoolValue>(MeshSchema.CastsShadowName)?.Item == true)
                     {
                         flags |= DrawFlags.CastsShadow;
                     }
 
-                    if (component.Get<BoolValue>("transparent")?.Item == true)
+                    if (component.Get<BoolValue>(MeshSchema.TransparentName)?.Item == true)
                     {
                         flags |= DrawFlags.Transparent;
                     }
 
-                    if (component.Get<BoolValue>("uiLayer")?.Item == true)
+                    if (component.Get<BoolValue>(MeshSchema.UiLayerName)?.Item == true)
                     {
                         flags |= DrawFlags.UiLayer;
                     }
 
                     draws.Add(new Draw(ToUInt128(entity.Id), mesh.Hash.ToPresentationAddress(), material is { Hash.IsEmpty: false } ? material.Hash.ToPresentationAddress() : UInt128.Zero, transform.ToFloats(), flags));
                 }
-                else if (component.SchemaName == LightSchema)
+                else if (component.SchemaName == LightSchema.Name)
                 {
-                    var kind = component.Get<EnumValue>("kind")?.Item switch
+                    var kind = component.Get<EnumValue>(LightSchema.KindName)?.Item switch
                     {
                         "directional" => LightKind.Directional,
                         "spot" => LightKind.Spot,
                         _ => LightKind.Point,
                     };
-                    var color = component.Get<ColorValue>("color") ?? new ColorValue(1, 1, 1, 1);
+                    var color = component.Get<ColorValue>(LightSchema.ColorName) ?? new ColorValue(1, 1, 1, 1);
                     var forward = transform.ApplyDirection(new Vec3(0, 0, -1));
                     var length = forward.Length;
                     var direction = length > 0 ? forward * (1 / length) : new Vec3(0, 0, -1);
-                    lights.Add(new Light(ToUInt128(entity.Id), kind, Floats(transform.T), Floats(direction), [(float)color.R, (float)color.G, (float)color.B], (float)(component.Get<FloatValue>("range")?.Item ?? 10), (float)(component.Get<FloatValue>("angle")?.Item ?? 45)));
+                    lights.Add(new Light(ToUInt128(entity.Id), kind, Floats(transform.T), Floats(direction), [(float)color.R, (float)color.G, (float)color.B], (float)(component.Get<FloatValue>(LightSchema.RangeName)?.Item ?? 10), (float)(component.Get<FloatValue>(LightSchema.AngleName)?.Item ?? 45)));
                 }
             }
         }

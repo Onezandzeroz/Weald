@@ -29,7 +29,7 @@ exists; the rest is named), **in progress** (the slice is under way), **not star
 
 | Work | Status | What exists | Verified by |
 |---|---|---|---|
-| Entity model | **partial** | The Phase 0 entity tree, components, relations with the three on-removed rules, layers with drafts and promotion, the one front door, the chronicle with replay, canonical form and the content hash. An Ember's compiled schema registers like any component, with field ids stable across reordering. Not yet: Prototypes, overrides, sockets and variants; modules by hash; schemas from source generators; an incremental hash. | 196 kernel tests, among them the architecture rules checked against compiled metadata. Slice 3 is next after slice 2. |
+| Entity model | **partial** | The Phase 0 entity tree, components, relations with the three on-removed rules, layers with drafts and promotion, the one front door, the chronicle with replay, canonical form and the content hash. An Ember's compiled schema registers like any component, with field ids stable across reordering. A native component is defined once in C# and its schema is generated as the kernel compiles. Not yet: Prototypes, overrides, sockets and variants; modules by hash; an incremental hash; a cached packet. | 212 kernel tests, among them the architecture rules checked against compiled metadata and the generated schemas held to their golden files. Slice 3 is in progress. |
 | Behaviour | **in progress**, slice 1 done | Kindling grammar version 1, a draft until G2: expressions with units and checked arithmetic, statements, handlers with guards, functions, tests, `provide` and `use`, collections. The checker, the compiler to bytecode, the VM with fuel, `try`/`recover` and virtual time, and the runtime that binds Embers to the reactive graph and the handler queue. The commands `hearth kindling check`, `print`, `test` and `schema-pack`. Not yet: the language server, the linter, collapse and inline, the per-tick arena, and the `why` query of debug mode. | The vectors `door`, `context` and `collections` pass their own tests through the CLI. A fuel exhaustion, a denied need and a division by zero each land as typed errors on the status and in the chronicle. The same seed and ticks give the same replay. |
 | Persistence | **partial** | Phase 0's records, stores, canonical form and hash, and the first corpus fixture. A world folder now carries the Kindling it runs and the native schemas it needs, and its Embers adopt the components the body saved. Not yet: the package format v1, a content-addressed store, migration chains, a gate that loads the corpus in CI. | The corpus gate: `first-light` and `door-world` load and hash to their frozen hashes. |
 | Sessions | **not started** | Phase 0's replication v0 over a loopback. Slice 5 carries content, stream and intent, leases and a TCP transport. | 8 replication tests. |
@@ -57,6 +57,56 @@ in.
   columns. The matrix under 1.4, at the machine's clock, had no frame over 16.7 ms in 44,987
   measured frames, so the stall is bounded and not attributed: the old path and a hot machine are
   both gone from the comparison. The headset half was not re-taken.
+
+## Slice 3: the entity model completed
+
+Detailed as it starts, on 2027-01-01. Four milestones, each green and committed:
+
+1. **Native schemas from one definition.** A native component is defined once, in C#, and a source
+   generator emits its schema into the kernel at build time, so the schema, the field ids the
+   kernel reads and the names the packet builder looks up cannot drift from one another. The
+   existing native schemas become the generator's golden output, byte for byte. With it come two
+   kernel items: the content hash maintained incrementally, so a change costs what it touches
+   rather than a serialisation of the whole world, and a static scene's render packet cached until
+   something in it changes.
+2. **Prototypes as data.** A Prototype is an entity subtree carrying a `core.prototype` component;
+   an instance is an entity carrying `core.instance`, which names its Prototype, and a materialised
+   body derived from it. Every field of the body can be overridden by path, and a structural edit is
+   an override too: adding, removing or reparenting is recorded as an operation, so it survives the
+   Prototype changing. When a Prototype changes, every tracking instance recomputes and keeps its
+   overrides; a pinned instance stays on its hash. A socket is a named place in the body where an
+   instance may add content.
+3. **Variants, modules and the text.** A variant is a named set of opinions over the base, chosen
+   by the instance and still overridable field by field. A module is a pack with a manifest:
+   imports pinned by content hash, and what it exports; nothing reaches into another module's
+   internals, and the linter says so. Kindling gains the text of a Prototype and of an instance, so
+   a world is one readable file set.
+4. **A corpus world built from a Prototype**, with its tests in the gate.
+
+**Starting values, mine unless you say otherwise.** The generator is a Roslyn source generator in
+its own project, which adds the one package it needs, `Microsoft.CodeAnalysis.CSharp`, to the
+repository: the alternative is a tool run before the build, which is less direct. A Prototype is
+an entity in the world that carries a component, not a separate kind of record, so the entity
+model stays one model. Instances materialise real child entities with deterministic ids, so
+everything downstream (packets, replication, Embers) sees ordinary entities. The two corpus
+worlds keep their frozen hashes through the migration.
+
+### As built
+
+**Native schemas from one definition**, milestone 1's first item, 2027-01-01. A native component
+is one C# class under `kernel/Hearth.Kernel/Native/`: its name and minor versions, each field's id,
+type, default, replication, unit, relation and hint, and its ports, all as attributes on constants.
+`Hearth.SchemaGen`, a Roslyn source generator the kernel references only as it compiles, emits each
+schema as the JSON the registry registers and each field's name beside its id. The seven JSON files
+the kernel used to embed are now the generator's golden files under `specs/entity-schema/native/`.
+A test holds the emitted text to them byte for byte and the seven fingerprints to their recorded
+values, so every saved world and every Ember loads as before; both corpus worlds still hash to
+their frozen hashes. The packet builder reads by the generated names and carries no literal of its
+own.
+
+The first run found one thing worth keeping: the generator wrote lines with the build machine's
+ending, so the schema text would have differed between Windows and Linux before any byte of the
+definition did. It writes a line feed now, whatever the machine.
 
 ## Carried in from Phase 0
 

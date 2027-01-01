@@ -12,10 +12,15 @@
     <ProjectReference Include="..\..\kindling\Hearth.Kindling\Hearth.Kindling.csproj" />
   </ItemGroup>
 
-  <!-- The normative schema meta-schema and the native schemas travel with the kernel so they cannot drift. -->
+  <!-- A native component is defined once, in C# under Native. The schema generator reads each definition
+       as the kernel compiles and emits its schema as data; nothing of the generator stays in the kernel. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Hearth.SchemaGen\Hearth.SchemaGen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- The normative schema meta-schema travels with the kernel so it cannot drift. -->
   <ItemGroup>
     <None Include="..\..\specs\entity-schema\schema.meta.json" Link="specs\entity-schema\schema.meta.json" CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="Native\**\*.json" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

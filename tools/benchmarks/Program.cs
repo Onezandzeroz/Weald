@@ -515,7 +515,7 @@ public static class Program
         var components = new List<Change>();
         foreach (var id in receipt.Value.CreatedEntities)
         {
-            components.Add(new AddComponent(id, "core.mesh", 1, new Dictionary<int, Value> { [meshId] = new AssetValue(ContentHash.Of("bench/mesh"), "hmesh") }));
+            components.Add(new AddComponent(id, MeshSchema.Name, 1, new Dictionary<int, Value> { [meshId] = new AssetValue(ContentHash.Of("bench/mesh"), "hmesh") }));
         }
 
         world.Commit(ChangeSet.Of(components), maker.Id, LayerId.Session);
