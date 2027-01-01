@@ -15,7 +15,7 @@ public class SchemaTests
     {
         var registry = Fresh();
 
-        Assert.Equal(11, registry.Count);
+        Assert.Equal(14, registry.Count);
         Assert.True(registry.Knows("core.entity", 1));
         Assert.Equal(9, registry.Exact("core.entity", 1, 0)!.Fields.Count);
         Assert.Equal(11, registry.Exact("core.entity", 1, 1)!.Fields.Count);
@@ -25,6 +25,10 @@ public class SchemaTests
         Assert.Equal(EntitySchema.PositionField, registry.Latest("core.entity", 1)!.Field("position")!.Id);
         Assert.Equal(EntitySchema.InstanceOfField, registry.Latest("core.entity", 1)!.Field("instanceOf")!.Id);
         Assert.Null(registry.Exact("core.entity", 1, 1)!.Field(EntitySchema.InstanceOfField));
+        Assert.Equal(3, registry.Exact("core.prototype", 1, 0)!.Fields.Count);
+        Assert.Equal(PrototypeSchema.DefaultsField, registry.Latest("core.prototype", 1)!.Field("defaults")!.Id);
+        Assert.Equal(InstanceSchema.ChoicesField, registry.Latest("core.instance", 1)!.Field("choices")!.Id);
+        Assert.Equal("group", registry.Latest(VariantSchema.Name, 1)!.Field(VariantSchema.GroupField)!.Name);
         Assert.Single(registry.Implementing("core.IToggle"));
         Assert.Contains("grasp", registry.Latest("core.grabbable", 1)!.Affordances);
     }

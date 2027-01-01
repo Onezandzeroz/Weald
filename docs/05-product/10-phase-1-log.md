@@ -217,8 +217,8 @@ nothing: a recompute with no difference writes nothing.
 *Behaviour inside a Prototype.* An Ember on a Prototype's root, or anywhere in its body, runs in
 each instance on its own: a materialised part whose schema a brought-up Ember compiles to is
 adopted as a loaded world's components are, and retired with the part. An Ember whose component
-leaves the world in any other way is retired at the next intake, so none runs again against an id
-nothing answers. An Ember's writes are the system's and are never captured as overrides.
+  leaves the world in any other way is retired at the next intake, so none runs again against an id
+  nothing answers. An Ember's writes are the system's and are never captured as overrides.
 
 *The front door, widened for bodies.* Three rules changed, each in the front door's own terms. A
 set may build on what an earlier change of it creates: attach to it, hang under it or write one of
@@ -266,6 +266,52 @@ its short name and insists on exactly one in the world; with a Prototype and its
 are several, so the corpus world of milestone 4 needs a way to name an instance's part. A save
 keeps materialised bodies as they stand; whether a record leaves them out and recomputes on load is
 the persistence slice's question.
+
+**Milestone 3, variants, modules and the text, as designed on 2027-01-01** (mine unless you say
+otherwise; built in the order listed, each green before the next):
+
+- *Variants.* A variant is an entity carrying `core.variant`, a group and a name, under the
+  Prototype's root, with `core.override` components of its own: the same records an instance
+  keeps, so one mechanism covers both. It is not part of the body, which the reader skips along
+  with anything under it. Its opinions apply after the body and before the instance's own
+  overrides, so an instance's override of the same field wins. A Prototype names a default per
+  group (`core.prototype` 1.1, `defaults`), an instance chooses one per group (`core.instance` 1.1,
+  `choices`), and a group with no choice, or a choice the Prototype no longer offers, takes the
+  default. A variant is edited with the same calls as an instance, naming the variant's entity. A
+  pinned instance snapshots the body with its chosen variants applied, so the hash it stays on is
+  the base it was shown.
+- *The text.* The pack gains `prototype`, `variant` and `instance` beside `ember`. A prototype
+  holds its parameters, its sockets, its affordances, a variant group, its entities as a tree
+  with components by their schema's short name and typed literal fields, and Embers written where
+  they attach. An instance names its Prototype, its own fields, its variant choices and its
+  overrides by path. The printer prints each in one canonical form, so text parses to itself; a
+  compiler builds a prototype's subtree through the front door, field ids resolved by name from
+  the registry; and the world can be printed back as the same grammar, so a Prototype's text, built
+  and printed again, is the text it came from. An asset is written by its hash and format until the
+  persistence slice's store can resolve a name to one.
+- *Modules.* A module is a folder with a manifest: its name and version, what it exports, and each
+  import pinned by the content hash of the imported module's canonical text. A load checks each pin
+  against the module it reads and refuses a mismatch with both hashes named. Everything a module
+  does not export is its own, and the linter says so: a reference from one module to a declaration
+  of another that is not exported, or to a module not imported, is an error with its span.
+
+*Variants as built*, milestone 3's first item, 2027-01-01. `core.variant` holds a group and a
+name; `core.prototype` is at 1.1 with `defaults` and `core.instance` at 1.1 with `choices`; there
+are fourteen golden files. A variant hangs under the Prototype's root with `core.override`
+components of its own, and the body's reader skips it, so it is one mechanism with an instance's
+edits and needs no second data shape. `Variants.Take` works out the ones an instance takes, by
+group in ordinal order: the one it chooses where the Prototype offers it, else the Prototype's
+default, else none. The runtime lays their opinions over the body before the instance's own
+overrides and then clears the marks that would make them overrides, so what a variant sets is the
+base the instance is given: an instance's override returns to the variant's value when withdrawn,
+not to the Prototype's. A pinned instance snapshots the body with its variants applied. The calls
+are `Prototypes.Offered`, `Offer`, `Default`, `Choose` and `Unchoose`, and a variant is edited with
+`Set` and its kin, naming the variant's entity. 312 tests pass, kernel 256.
+
+*What the tests found.* The world announces a component as it lands, before its owner's list
+carries it. Telling an instance's own component from a variant's by looking at the owner at that
+moment lost the nested instance a socket places, so a `core.instance` component is taken as
+making its owner an instance by itself.
 
 ## Carried in from Phase 0
 

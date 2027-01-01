@@ -1,0 +1,12 @@
+{
+  "name": "core.instance",
+  "major": 1,
+  "minor": 1,
+  "description": "…and, for each group of variants its Prototype offers, the variant it takes, where it chooses one.",
+  "fields": [
+    { "id": 1, "name": "prototype", "type": "ref(entity)", "replication": "lww", "relation": { "kind": "link", "cardinality": "one", "onRemoved": "clear" }, "hint": "The Prototype's entity." },
+    { "id": 2, "name": "tracking", "type": "bool", "default": true, "hint": "True to follow the Prototype as it changes. False to stay on the snapshot." },
+    { "id": 3, "name": "snapshot", "type": "string", "default": "", "hint": "The body a pinned instance stays on, as text. Empty while tracking." },
+    { "id": 4, "name": "choices", "type": "map(string, string)", "default": {}, "replication": "lww", "hint": "For each group of variants its Prototype offers, the variant this instance takes, by name. A group left out takes the Prototype's default." }
+  ]
+}

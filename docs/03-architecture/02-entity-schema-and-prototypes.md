@@ -130,11 +130,15 @@ The kernel carries this model in its own terms; the text above is what it is for
 - **A tracking instance recomputes in the tick its Prototype changes.** The body is read from the Prototype, the overrides are applied to it, and only what differs is written. A field follows the Prototype when the instance still holds what it was last given; a field the instance's own logic moved is left alone unless an override sets it. A pinned instance reads its body from its snapshot, which is the Prototype's body as text, hashed as a Prototype is.
 - **The front door admits a body whole.** A change may attach to, hang under or write a field of an element an earlier change in the same set creates; the system may put an entity's children in another order; and nothing may be done in a set to what an earlier change of it removes.
 
-Variants are not built; they are milestone 3 of slice 3, with modules.
+Variants are built as above. Their text in Kindling, and modules, are the rest of slice 3's third milestone.
 
 ### Variants
 
 A Prototype may offer **variants**: named option sets such as `theme: warm | cool | mono`. A variant is a layer of opinions over the base. An instance selects a variant and may still override individual fields. Themes for a whole UI ship as one variant set instead of a hundred duplicated panels.
+
+#### As built, 2027-01-01
+
+A variant is an entity under the Prototype's root carrying `core.variant`, a group and a name, with `core.override` components of its own: the same records an instance keeps. It is no part of the body. A Prototype names a default per group, an instance chooses one per group, and a group left out, or one whose choice the Prototype no longer offers, takes the default. The variants an instance takes are laid over its body before its own overrides, and what they set counts as the base the instance was given, so an instance's override wins while it stands and returns to the variant's value when withdrawn. A pinned instance snapshots the body with its variants applied.
 
 ## Layers
 

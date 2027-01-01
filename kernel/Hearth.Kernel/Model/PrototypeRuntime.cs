@@ -144,10 +144,18 @@ public sealed class PrototypeRuntime
 
         if (_world.GetComponent(change.Target) is { } component)
         {
-            // An instance's own components are what it is made of: whatever touches them, it is recomputed.
             if (component.SchemaName is InstanceSchema.Name or OverrideSchema.Name)
             {
-                _instances.Add(component.Owner);
+                // An instance's own components are what it is made of: whatever touches them, it is recomputed. A definition
+                // makes its owner one as it lands, before the owner's list carries it, so it is not looked for there.
+                if (component.SchemaName == InstanceSchema.Name || (_world.GetEntity(component.Owner) is { } holder && Definition(holder) is not null))
+                {
+                    _instances.Add(component.Owner);
+                    return;
+                }
+
+                // An override on a variant is the Prototype's: every instance is looked at again, and only those choosing it change.
+                Changed(component.Owner);
                 return;
             }
 
@@ -198,6 +206,7 @@ public sealed class PrototypeRuntime
         }
 
         var tracking = definition.Get<BoolValue>(InstanceSchema.TrackingField)?.Item ?? true;
+        var source = definition.Get<RefValue>(InstanceSchema.PrototypeField) is { IsNone: false } named ? named.Target : ElementId.Empty;
         Result<BodyElement> body;
         if (!tracking)
         {
@@ -206,13 +215,13 @@ public sealed class PrototypeRuntime
                 ? Result<BodyElement>.Fail(new HearthError(ErrorCode.NotFound, "is pinned but keeps no snapshot.", instance.ToShortString()))
                 : Body.Parse(snapshot!, _world.Schemas);
         }
-        else if (definition.Get<RefValue>(InstanceSchema.PrototypeField) is not { IsNone: false } from)
+        else if (source.IsEmpty)
         {
             return 0;
         }
         else
         {
-            body = Body.Read(_world, from.Target);
+            body = Body.Read(_world, source);
         }
 
         if (body.IsError)
@@ -225,10 +234,22 @@ public sealed class PrototypeRuntime
         _retiring.Clear();
         _adopt.Clear();
         _orders.Clear();
+        var problems = new List<string>();
+        if (tracking)
+        {
+            // The variants the instance takes are opinions over the body, before its own: what they set is its base, not an override.
+            // A pinned instance reads a snapshot that already has them.
+            foreach (var variant in Variants.Take(_world, source, definition))
+            {
+                Apply(_world, body.Value, variant.Opinions, problems, $"its variant \"{variant.Name}\"");
+            }
+
+            LayDown(body.Value);
+        }
+
         var overrides = entity.Components.Select(id => _world.GetComponent(id)).OfType<Component>()
             .Where(static component => component.SchemaName == OverrideSchema.Name).Select(Override.Read).ToArray();
-        var problems = new List<string>();
-        Apply(body.Value, overrides, problems);
+        Apply(_world, body.Value, overrides, problems, "its override");
 
         // The instance entity takes its Prototype root's place: its components are the root's, beside its own definition.
         _wanted.Clear();
@@ -297,8 +318,8 @@ public sealed class PrototypeRuntime
         _world.Commit(new Notice($"{instance.ToShortString()}: {problem}"), ResidentId.System, LayerId.Session);
     }
 
-    /// <summary>Writes the structural overrides into the body, then the field overrides.</summary>
-    private void Apply(BodyElement body, IReadOnlyList<Override> overrides, List<string> problems)
+    /// <summary>Writes the structural overrides into the body, then the field overrides. <paramref name="whose"/> names the writer in a problem: its override, or its variant.</summary>
+    internal static void Apply(World world, BodyElement body, IReadOnlyList<Override> overrides, List<string> problems, string whose)
     {
         Body.Repath(body);
         foreach (var change in overrides.Where(static override_ => override_.Op != OverrideSchema.Set))
@@ -312,7 +333,7 @@ public sealed class PrototypeRuntime
                     }
                     else
                     {
-                        problems.Add($"its override removes {change.Path}, and the Prototype has no such element; the override is kept.");
+                        problems.Add($"{whose} removes {change.Path}, and the Prototype has no such element; it is kept.");
                     }
 
                     break;
@@ -326,24 +347,24 @@ public sealed class PrototypeRuntime
                     }
                     else
                     {
-                        problems.Add($"its override moves {change.Path} under {change.Parent}, and the Prototype has no such elements; the override is kept.");
+                        problems.Add($"{whose} moves {change.Path} under {change.Parent}, and the Prototype has no such elements; it is kept.");
                     }
 
                     break;
                 case OverrideSchema.Add:
-                    if (!change.Prototype.IsEmpty && _world.GetEntity(change.Prototype) is { } placed && Body.Find(body, Socket(body, change.Parent)) is { } socket)
+                    if (!change.Prototype.IsEmpty && world.GetEntity(change.Prototype) is { } placed && Body.Find(body, Socket(body, change.Parent)) is { } socket)
                     {
-                        socket.Children.Insert(At(change.Index, socket.Children.Count), Placed(change.Id, placed.Name, change.Prototype));
+                        socket.Children.Insert(At(change.Index, socket.Children.Count), Placed(world, change.Id, placed.Name, change.Prototype));
                         Body.Repath(body);
                     }
                     else
                     {
-                        problems.Add($"its override adds under {change.Parent}, and the Prototype has no such socket or path; the override is kept.");
+                        problems.Add($"{whose} adds under {change.Parent}, and the Prototype has no such socket or path; it is kept.");
                     }
 
                     break;
                 default:
-                    problems.Add($"its override at {change.Path} is a {change.Op}, which this build does not know; the override is kept.");
+                    problems.Add($"{whose} at {change.Path} is a {change.Op}, which this build does not know; it is kept.");
                     break;
             }
         }
@@ -353,17 +374,17 @@ public sealed class PrototypeRuntime
         {
             if (Body.Find(body, change.Path) is not { } element)
             {
-                problems.Add($"its override sets {change.Path}, and the Prototype has no such element; the override is kept.");
+                problems.Add($"{whose} sets {change.Path}, and the Prototype has no such element; it is kept.");
                 continue;
             }
 
             foreach (var (key, tagged) in change.Fields.Entries)
             {
-                var (holder, id) = Resolve(element, key);
+                var (holder, id) = Resolve(world, element, key);
                 var read = id is null ? Result<Value>.Fail(new HearthError(ErrorCode.NotFound, "no such field", key)) : Override.Untag(tagged);
                 if (read.IsError)
                 {
-                    problems.Add($"its override sets {change.Path}/{key}, which is not a field there; the override is kept.");
+                    problems.Add($"{whose} sets {change.Path}/{key}, which is not a field there; it is kept.");
                     continue;
                 }
 
@@ -376,7 +397,7 @@ public sealed class PrototypeRuntime
     private static int At(int index, int count) => Math.Clamp(index < 0 ? count : index, 0, count);
 
     /// <summary>The element an add places: an instance of the Prototype, named as the Prototype is.</summary>
-    private BodyElement Placed(ElementId source, string name, ElementId prototype) => new()
+    private static BodyElement Placed(World world, ElementId source, string name, ElementId prototype) => new()
     {
         Source = source,
         Name = name,
@@ -394,10 +415,25 @@ public sealed class PrototypeRuntime
                     [InstanceSchema.TrackingField] = new BoolValue(true),
                     [InstanceSchema.SnapshotField] = new StringValue(string.Empty),
                 },
-                Schema = _world.Schemas.Latest(InstanceSchema.Name, 1),
+                Schema = world.Schemas.Latest(InstanceSchema.Name, 1),
             },
         ],
     };
+
+    /// <summary>What a variant set on the body is the instance's base, not an override: the three-way rule takes it as given.</summary>
+    private static void LayDown(BodyElement element)
+    {
+        element.Overridden.Clear();
+        foreach (var part in element.Components)
+        {
+            part.Overridden.Clear();
+        }
+
+        foreach (var child in element.Children)
+        {
+            LayDown(child);
+        }
+    }
 
     /// <summary>A socket's path, as the Prototype declares it, or the name itself.</summary>
     private static string Socket(BodyElement body, string name)
@@ -407,12 +443,12 @@ public sealed class PrototypeRuntime
     }
 
     /// <summary>A field key: the entity's own by name, a component's as its short schema name and the field.</summary>
-    private ((Dictionary<int, Value> Fields, HashSet<int> Overridden) Holder, int? Id) Resolve(BodyElement element, string key)
+    private static ((Dictionary<int, Value> Fields, HashSet<int> Overridden) Holder, int? Id) Resolve(World world, BodyElement element, string key)
     {
         var dot = key.IndexOf('.');
         if (dot < 0)
         {
-            var own = _world.Schemas.Latest(EntitySchema.Name, EntitySchema.Major)?.Field(key)?.Id;
+            var own = world.Schemas.Latest(EntitySchema.Name, EntitySchema.Major)?.Field(key)?.Id;
             return ((element.Fields, element.Overridden), own is { } id && !TreeFields.Contains(id) ? id : null);
         }
 

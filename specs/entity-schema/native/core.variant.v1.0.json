@@ -1,0 +1,10 @@
+{
+  "name": "core.variant",
+  "major": 1,
+  "minor": 0,
+  "description": "One variant of a Prototype: a named set of opinions over its body, kept as core.override components on this entity, which hangs under the Prototype's root outside the body. An instance chooses one variant of a group, and its own overrides still win over the variant's.",
+  "fields": [
+    { "id": 1, "name": "group", "type": "string", "hint": "The set this variant is one of, as theme; an instance chooses one variant of each group the Prototype offers." },
+    { "id": 2, "name": "name", "type": "string", "hint": "What this variant is called within its group, as warm." }
+  ]
+}

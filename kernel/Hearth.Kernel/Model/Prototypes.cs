@@ -17,6 +17,71 @@ public static class Prototypes
 
     public static bool IsInstance(World world, ElementId entity) => world.GetEntity(entity) is { } element && element.Components.Any(id => world.GetComponent(id)?.SchemaName == InstanceSchema.Name);
 
+    /// <summary>True for a variant: a named set of opinions over a Prototype's body, kept as overrides on the entity.</summary>
+    public static bool IsVariant(World world, ElementId entity) => world.GetEntity(entity) is { } element && element.Components.Any(id => world.GetComponent(id)?.SchemaName == VariantSchema.Name);
+
+    /// <summary>The variants a Prototype offers, the entities under its root that carry <c>core.variant</c>.</summary>
+    public static IReadOnlyList<Entity> Offered(World world, ElementId prototype) => Variants.Offered(world, prototype);
+
+    /// <summary>
+    /// Offers a variant: an entity under the Prototype's root carrying <c>core.variant</c>, named as the variant
+    /// where that is a name an entity may have. Its opinions are set on it as an instance's are.
+    /// </summary>
+    public static Result<Entity> Offer(World world, ElementId prototype, string group, string name, ResidentId actor, LayerId? layer = null)
+    {
+        if (!IsPrototype(world, prototype))
+        {
+            return Result<Entity>.Fail(new HearthError(ErrorCode.NotFound, $"{prototype.ToShortString()} is not a Prototype.", "prototype"));
+        }
+
+        if (Variants.Offered(world, prototype).Any(variant => Variants.Of(world, variant.Id) is { } declared && declared.Group == group && declared.Name == name))
+        {
+            return Result<Entity>.Fail(new HearthError(ErrorCode.Conflict, $"This Prototype already offers a variant {name} of {group}.", group)
+                .WithDetail("group", group).WithDetail("name", name));
+        }
+
+        var id = ElementId.New();
+        var named = EntitySchema.EntityNamePattern.IsMatch(name) ? name : null;
+        var offered = world.Commit(ChangeSet.Of(
+            new AddEntity(prototype, Id: id, Name: named),
+            new AddComponent(id, VariantSchema.Name, 1, new Dictionary<int, Value>
+            {
+                [VariantSchema.GroupField] = new StringValue(group),
+                [VariantSchema.NameField] = new StringValue(name),
+            })), actor, layer ?? LayerId.Session);
+        return offered.IsError ? Result<Entity>.Fail(offered.Error) : world.GetEntity(id)!;
+    }
+
+    /// <summary>Names the variant of a group that an instance takes when it chooses none.</summary>
+    public static Result<CommitReceipt> Default(World world, ElementId prototype, string group, string name, ResidentId actor, LayerId? layer = null) =>
+        Mark(world, prototype, PrototypeSchema.Name, PrototypeSchema.DefaultsField, group, name, actor, layer);
+
+    /// <summary>Has an instance take a variant of a group. A group it leaves out takes the Prototype's default.</summary>
+    public static Result<CommitReceipt> Choose(World world, ElementId instance, string group, string name, ResidentId actor, LayerId? layer = null) =>
+        Mark(world, instance, InstanceSchema.Name, InstanceSchema.ChoicesField, group, name, actor, layer);
+
+    /// <summary>Has an instance take a group's default again.</summary>
+    public static Result<CommitReceipt> Unchoose(World world, ElementId instance, string group, ResidentId actor, LayerId? layer = null)
+    {
+        var definition = Definition(world, instance);
+        return definition is null
+            ? Result<CommitReceipt>.Fail(new HearthError(ErrorCode.NotFound, $"{instance.ToShortString()} is not an instance.", "instance"))
+            : world.Commit(new RemoveKey(definition.Id, InstanceSchema.ChoicesField, group), actor, layer ?? LayerId.Session);
+    }
+
+    private static Result<CommitReceipt> Mark(World world, ElementId entity, string schema, int field, string group, string name, ResidentId actor, LayerId? layer)
+    {
+        if (string.IsNullOrWhiteSpace(group) || string.IsNullOrWhiteSpace(name))
+        {
+            return Result<CommitReceipt>.Fail(new HearthError(ErrorCode.ValidationFailed, "A variant is named by its group and its name, and neither is empty.", schema));
+        }
+
+        var mark = world.GetEntity(entity)?.Components.Select(id => world.GetComponent(id)).FirstOrDefault(component => component?.SchemaName == schema);
+        return mark is null
+            ? Result<CommitReceipt>.Fail(new HearthError(ErrorCode.NotFound, $"{entity.ToShortString()} carries no {schema}.", schema))
+            : world.Commit(new SetKey(mark.Id, field, group, new StringValue(name)), actor, layer ?? LayerId.Session);
+    }
+
     /// <summary>The id an instance gives its copy of a source element: the same on every machine.</summary>
     public static ElementId Derived(ElementId instance, ElementId source) => Derivation.Of(instance, source);
 
@@ -107,8 +172,8 @@ public static class Prototypes
         world.Commit(new RemoveComponent(edit), actor, layer ?? LayerId.Session);
 
     /// <summary>
-    /// Pins an instance to its Prototype's body as it stands: the body is kept on the instance as text, and the
-    /// instance follows that, not the Prototype, until it tracks again.
+    /// Pins an instance to the base it is shown: its Prototype's body with the variants it takes applied. That is
+    /// kept on the instance as text, and the instance follows it, not the Prototype, until it tracks again.
     /// </summary>
     public static Result<CommitReceipt> Pin(World world, ElementId instance, ResidentId actor, LayerId? layer = null)
     {
@@ -127,6 +192,12 @@ public static class Prototypes
         if (body.IsError)
         {
             return Result<CommitReceipt>.Fail(body.Error);
+        }
+
+        var problems = new List<string>();
+        foreach (var variant in Variants.Take(world, from.Target, definition))
+        {
+            PrototypeRuntime.Apply(world, body.Value, variant.Opinions, problems, $"its variant \"{variant.Name}\"");
         }
 
         return world.Commit(ChangeSet.Of(

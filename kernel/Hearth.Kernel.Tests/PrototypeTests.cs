@@ -566,6 +566,124 @@ public class PrototypeTests
         Assert.Equal(0, rig.Prototypes.Settle());
     }
 
+    // ------------------------------------------------------------------ variants
+
+    /// <summary>The Crate with two themes: warm lifts the Lid to two, cool to four, and warm is the default.</summary>
+    private static (Entity Warm, Entity Cool) Themes(Rig rig)
+    {
+        var warm = Prototypes.Offer(rig.World, rig.Crate.Id, "theme", "warm", rig.Maker.Id).Value;
+        var cool = Prototypes.Offer(rig.World, rig.Crate.Id, "theme", "cool", rig.Maker.Id).Value;
+        Prototypes.Set(rig.World, warm.Id, "Lid", rig.Maker.Id, ("position", new VectorValue(0, 2, 0)));
+        Prototypes.Set(rig.World, cool.Id, "Lid", rig.Maker.Id, ("position", new VectorValue(0, 4, 0)));
+        Prototypes.Default(rig.World, rig.Crate.Id, "theme", "warm", rig.Maker.Id);
+        return (warm, cool);
+    }
+
+    [Fact]
+    public void A_variant_is_a_layer_of_opinions_over_the_base_and_an_instances_own_override_wins()
+    {
+        var rig = Build();
+        Themes(rig);
+        Assert.Equal(["warm", "cool"], Prototypes.Offered(rig.World, rig.Crate.Id).Select(static variant => variant.Name));
+        Assert.Equal(("theme", "warm"), Variants.Of(rig.World, Prototypes.Offered(rig.World, rig.Crate.Id)[0].Id));
+        Assert.Equal(new Dictionary<string, string> { ["theme"] = "warm" }, Variants.Defaults(rig.World, rig.Crate.Id));
+
+        var plain = Place(rig, rig.Crate);
+        var edited = Place(rig, rig.Crate);
+        rig.Prototypes.Settle();
+
+        // The default theme reaches an instance that chooses none, and is no part of the body or of the Prototype.
+        Assert.Equal((0.0, 2.0, 0.0), At(Child(rig.World, plain.Id, "Lid")));
+        Assert.Equal(["Frame", "Lid"], Names(rig.World, plain.Id));
+        Assert.Equal((0.0, 1.0, 0.0), At(rig.Lid));
+
+        // The instance's own override of the same field wins.
+        Prototypes.Set(rig.World, edited.Id, "Lid", rig.Maker.Id, ("position", new VectorValue(7, 7, 7)));
+        rig.Prototypes.Settle();
+        Assert.Equal((7.0, 7.0, 7.0), At(Child(rig.World, edited.Id, "Lid")));
+        Assert.Equal((0.0, 2.0, 0.0), At(Child(rig.World, plain.Id, "Lid")));
+
+        // Withdrawn, the field returns to the variant's value: that is the base the instance was given.
+        Prototypes.Unset(rig.World, edited.Id, "Lid", "position", rig.Maker.Id);
+        rig.Prototypes.Settle();
+        Assert.Equal((0.0, 2.0, 0.0), At(Child(rig.World, edited.Id, "Lid")));
+    }
+
+    [Fact]
+    public void A_change_to_a_variant_reaches_the_instances_taking_it_and_a_choice_no_longer_offered_takes_the_default()
+    {
+        var rig = Build();
+        var (warm, cool) = Themes(rig);
+        var plain = Place(rig, rig.Crate);
+        var chosen = Place(rig, rig.Crate);
+        rig.Prototypes.Settle();
+
+        Prototypes.Choose(rig.World, chosen.Id, "theme", "cool", rig.Maker.Id);
+        Assert.Equal(new Dictionary<string, string> { ["theme"] = "cool" }, Variants.Chosen(rig.World, chosen.Id));
+        rig.Prototypes.Settle();
+        Assert.Equal((0.0, 2.0, 0.0), At(Child(rig.World, plain.Id, "Lid")));
+        Assert.Equal((0.0, 4.0, 0.0), At(Child(rig.World, chosen.Id, "Lid")));
+
+        // The warm theme moves, and only the instance taking it does.
+        Prototypes.Set(rig.World, warm.Id, "Lid", rig.Maker.Id, ("position", new VectorValue(0, 3, 0)));
+        rig.Prototypes.Settle();
+        Assert.Equal((0.0, 3.0, 0.0), At(Child(rig.World, plain.Id, "Lid")));
+        Assert.Equal((0.0, 4.0, 0.0), At(Child(rig.World, chosen.Id, "Lid")));
+
+        // The Prototype stops offering cool: the instance that chose it takes the default.
+        rig.World.Commit(new RemoveEntity(cool.Id), rig.Maker.Id, LayerId.Session);
+        rig.Prototypes.Settle();
+        Assert.Equal((0.0, 3.0, 0.0), At(Child(rig.World, chosen.Id, "Lid")));
+        Assert.Equal(new Dictionary<string, string> { ["theme"] = "cool" }, Variants.Chosen(rig.World, chosen.Id));
+
+        // A group left to the default by hand reads the same.
+        Prototypes.Unchoose(rig.World, chosen.Id, "theme", rig.Maker.Id);
+        Assert.Empty(Variants.Chosen(rig.World, chosen.Id));
+        Assert.Equal(0, rig.Prototypes.Settle());
+    }
+
+    [Fact]
+    public void A_pinned_instance_stays_on_the_base_with_its_variants()
+    {
+        var rig = Build();
+        var (_, cool) = Themes(rig);
+        var instance = Place(rig, rig.Crate);
+        rig.Prototypes.Settle();
+        Prototypes.Choose(rig.World, instance.Id, "theme", "cool", rig.Maker.Id);
+        rig.Prototypes.Settle();
+        var lid = Child(rig.World, instance.Id, "Lid");
+        Assert.Equal((0.0, 4.0, 0.0), At(lid));
+
+        Prototypes.Pin(rig.World, instance.Id, rig.Maker.Id);
+        Prototypes.Set(rig.World, cool.Id, "Lid", rig.Maker.Id, ("position", new VectorValue(0, 5, 0)));
+        rig.Prototypes.Settle();
+        Assert.Equal((0.0, 4.0, 0.0), At(lid));
+
+        Prototypes.Track(rig.World, instance.Id, rig.Maker.Id);
+        rig.Prototypes.Settle();
+        Assert.Equal((0.0, 5.0, 0.0), At(lid));
+    }
+
+    [Fact]
+    public void A_variant_is_offered_once_per_group_and_name()
+    {
+        var rig = Build();
+        var (warm, _) = Themes(rig);
+
+        var again = Prototypes.Offer(rig.World, rig.Crate.Id, "theme", "warm", rig.Maker.Id);
+        Assert.True(again.IsError);
+        Assert.Equal(ErrorCode.Conflict, again.Error.Code);
+        Assert.Equal("warm", again.Error["name"]);
+        Assert.Equal(2, Prototypes.Offered(rig.World, rig.Crate.Id).Count);
+
+        // Its name is not a name an entity may have: the entity goes unnamed, and the variant keeps its name.
+        var deep = Prototypes.Offer(rig.World, rig.Crate.Id, "theme", "deep-blue", rig.Maker.Id).Value;
+        Assert.Equal(string.Empty, deep.Name);
+        Assert.Equal(("theme", "deep-blue"), Variants.Of(rig.World, deep.Id));
+        Assert.True(Prototypes.IsVariant(rig.World, deep.Id));
+        Assert.Equal("warm", warm.Name);
+    }
+
     // ------------------------------------------------------------------ the front door, widened for bodies
 
     [Fact]

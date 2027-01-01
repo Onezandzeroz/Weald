@@ -117,7 +117,8 @@ public static class Body
         {
             foreach (var id in entity.Children)
             {
-                if (!world.BornIn(id).IsDraft && world.GetEntity(id) is { } child)
+                // A variant is the Prototype's own, not its body's, and nothing hangs under it.
+                if (!world.BornIn(id).IsDraft && world.GetEntity(id) is { } child && !Prototypes.IsVariant(world, child.Id))
                 {
                     element.Children.Add(ReadElement(world, child));
                 }
