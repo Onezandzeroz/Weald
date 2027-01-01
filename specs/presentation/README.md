@@ -39,7 +39,7 @@ system.
 | Bit | Name | Meaning |
 |---:|---|---|
 | 0 | `fullReload` | The packet is a complete scene, not a delta. Sent on the first packet and after a renderer restart. |
-| 1 | `posesOnly` | Only poses changed; a renderer may skip every other list. |
+| 1 | `posesOnly` | Only poses changed; a renderer may skip every other list. A poses-only frame has the same header with every count but the poses at zero; see *Pose frames*. |
 | 2 | `relight` | Lights changed; cached lighting is stale. |
 
 ### Draw, 97 bytes
@@ -93,6 +93,15 @@ once at the boundary.
 | 0 | 16 | `systemId` | |
 | 16 | 16 | `stateHash` | Content address of the emitters' state; the renderer rebuilds the system from it. |
 | 32 | 12 | `position` | Three floats. |
+
+### Pose frames
+
+A frame of poses is the stream a client reads most often, so it is read into memory the caller
+keeps. `BonePose` is the pose of the table above as a 48-byte value with no object of its own,
+and `PoseFrame` writes and reads a poses-only packet into buffers the caller has sized. Nothing is
+allocated per pose: the kernel's test measures a window of frames after warm-up at zero bytes.
+`PoseFrame` also reads the poses of a full packet, skipping its other lists, for a renderer that
+keeps its draw list from the last full one.
 
 ### Versioning
 

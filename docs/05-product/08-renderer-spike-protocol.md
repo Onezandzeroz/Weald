@@ -2,8 +2,8 @@
 title: "Renderer spike: measurement protocol"
 volume: product
 status: draft
-version: "1.3"
-updated: 2026-12-31
+version: "1.4"
+updated: 2027-01-01
 ---
 
 # Renderer spike: measurement protocol
@@ -15,7 +15,12 @@ sustained state, and a run must show that its avatars moved. Version 1.2 records
 run measures with, the runtime's refresh rate and eye size, and names the reference setting.
 Version 1.3 changes no rule of pass or fail. It gives a headset run the two-shot rule through a
 witness viewport, says how the roadmap's percentile rule is read on a paced headset loop, and
-records a longer headset sample as a diagnostic outside the matrix.
+records a longer headset sample as a diagnostic outside the matrix. Version 1.4 changes no
+rule either; it is the protocol Phase 1 records with. After the first packet the spike sends
+poses-only frames, as a client does when only poses move, so the contract boundary costs what a
+delta costs and nothing is made per pose. The frame log carries the engine's process and physics
+steps and the wall clock, which is the timeline that places a stall, and `stall_timeline.py` reads
+it. The gate's numbers were recorded under 1.3 and are not re-read.
 
 ## The question
 
@@ -66,6 +71,14 @@ measured window.
 
 **Phases.** Main-thread time for the kernel's build, the encode, the decode and the apply, each
 frame. Their sum is what the contract boundary costs.
+
+**The engine's frame.** What Godot reports for its process step and its physics step on the frame
+before, and the wall clock each frame began at. With the interval and the phases they make a
+timeline: the contract's work, the engine's two steps, the GPU's render, and what is left, which
+was spent outside the engine's frame, in the wait for the compositor, the driver or the system.
+`stall_timeline.py` prints it for every frame over a threshold and says where a slow frame's time
+went. The process step holds every node's work, the spike's included, and the engine's own
+skeleton update after the poses are set.
 
 **CPU clock.** The fastest logical processor's clock, sampled once a second through the run, as a
 percentage of the nominal rate. It is kept with every run.

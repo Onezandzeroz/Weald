@@ -42,12 +42,26 @@ exists; the rest is named), **in progress** (the slice is under way), **not star
 | Context values and collections | **done**, within a layer | A context value is a field of the entity, given by `provide`, read by `use` as one graph edge, with `context.missing` a typed dormant dependency and a closed scope hiding what is above it. Four collections with declared merge rules (per item, per key, per minted id, whole) and declared budgets. The wire merge comes with replication v1. | `context.kindling` and `collections.kindling` pass. A body's add to a list lands beside another writer's add in the same tick; a write over the budget is `BudgetExceeded` on the status before anything is written. |
 | Standard and native libraries | **not started** | The design, with the coverage table to be generated against the Resonite lists. Slice 11. | |
 
+## Slice 2: from the spike
+
+The spike's three carried items, as of 2027-01-01. The code is committed; the timing runs are not
+yet taken.
+
+- **The codec makes nothing per pose.** `BonePose` is a pose as a 48-byte value and `PoseFrame`
+  writes and reads a poses-only packet into buffers the caller keeps; the spike sends the full
+  packet once and poses-only frames after. A headless run at 50 avatars collects nothing, where
+  the gate's logs show the old path at 860 KB a frame and about 400 gen0 collections per 4,000
+  frames. Verified by the presentation tests, which measure a window of frames at zero bytes.
+- **The frame budget rule** has its first form in `hearth lint`, calibrated on the recorded frame.
+- **The stall's timeline** is in the frame log, with `stall_timeline.py` to read it. The stall
+  itself waits on the runs.
+
 ## Carried in from Phase 0
 
 | Item | Status | What exists | Verified by |
 |---|---|---|---|
-| The frame stall at 50 avatars | **not started** | The frame log of the spike, which does not time the engine, the runtime or the driver. Slice 2 attributes or bounds it with a timeline of the engine's frame. | [Renderer spike results](09-renderer-spike-results.md). |
-| A frame budget rule | **not started** | Slice 2: a rule that leaves a full room a quarter of the frame to spare, and a first lint of a scene. | |
+| The frame stall at 50 avatars | **in progress** | The frame log carries the engine's process and physics steps and the wall clock, and `stall_timeline.py` places every slow frame in a timeline. The runs that will place the stall need the desktop matrix on a quiet, cool machine, and are not yet taken. | [Renderer spike results](09-renderer-spike-results.md), *Phase 1, slice 2*. |
+| A frame budget rule | **done**, first form | `hearth lint <world>` prices a scene with the spike's numbers against three quarters of the frame; a mesh without a cost is named. Calibrated on the recorded 50-avatar frame within five percent. Lights, transparency, particles and the engine's skeleton update are the next terms. | The kernel tests, including the calibration. |
 | The Unity comparison | **held** | Against real avatars, once Unity is installed and the kernel can run out of process. | |
 
 ## The Phase 1 parity rows
@@ -146,6 +160,9 @@ be changed while the grammar is a draft.
 - The one subjective pass with the headset worn, and the redundant per-user copy of the .NET SDK.
 - A handler whose sibling appears after its Ember attached stays dormant until the Ember attaches
   again. An unhandled error reaches the chronicle and the status, not yet its owner's feed.
+- Slice 2's timing runs: the desktop matrix at 50 avatars on a quiet, cool machine, to place the
+  stall and to re-measure the contract's cost per avatar on the poses-only path. The machine is
+  yours to say when.
 - Incremental ordering of the reactive graph: an attach costs 2.5 ms because the graph derives its
   evaluation order again over every attached node. Work for slice 3.
 

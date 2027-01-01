@@ -8,6 +8,7 @@ to the same hash on every build and every machine.
 |---|---|
 | `world.body.json` | The world, in the canonical format (record format 0). |
 | `world.sha256` | The content hash of the canonical form. One line, 64 lowercase hex characters. |
+| `meshes.json` | What each mesh costs to draw, its triangles, as the importer would record it. Not part of the hash: `hearth lint` reads it to price the scene. The numbers are the fixture's own, declared by hand, as no mesh file exists behind these addresses. |
 
 Frozen hash: `ed123be6a436586cfd7f8e29d903eff5040c42fd6e38c9d27642530757de4d46`
 

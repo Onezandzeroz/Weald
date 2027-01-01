@@ -244,18 +244,19 @@ public partial class HearthSpike : Node
 
         _lastFrameStart = start;
 
-        var packet = _feed.Next(delta);
+        // Only poses move after the first packet. A poses-only frame costs the feed no object per bone
+        // and the codec none per pose; the draw list and the lights stand from the full packet.
+        var poses = _feed.NextPoses(delta);
         var built = Stopwatch.GetTimestamp();
-        var bytes = _feed.Encode(packet);
+        var bytes = _feed.EncodePoses(poses);
         var encoded = Stopwatch.GetTimestamp();
-        var decoded = Decode(bytes);
-        if (decoded is null)
+        if (!DecodePoses(bytes))
         {
             return;
         }
 
         var read = Stopwatch.GetTimestamp();
-        Apply(decoded);
+        ApplyPoses(_heldPoses!.AsSpan(0, _heldCount));
         var applied = Stopwatch.GetTimestamp();
 
         if (_options.Orbit && _camera is not null)
@@ -271,7 +272,10 @@ public partial class HearthSpike : Node
             interval,
             Milliseconds(built - start), Milliseconds(encoded - built), Milliseconds(read - encoded), Milliseconds(applied - read),
             RenderingServer.ViewportGetMeasuredRenderTimeGpu(_view.GetViewportRid()),
-            (int)Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame), (long)Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)),
+            (int)Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame), (long)Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame),
+            // The engine's own frame as it reports it for the frame before, and the wall clock this one began at.
+            Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000, Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
             measured: _frames + 1 > _options.Warmup && elapsed >= _options.WarmupSeconds);
 
         // Did the node take the pose? Its global pose for the probe bone should differ from the
@@ -345,6 +349,39 @@ public partial class HearthSpike : Node
         }
 
         return packet;
+    }
+
+    private BonePose[]? _heldPoses;
+
+    private int _heldCount;
+
+    /// <summary>Reads a poses-only frame into the buffer kept from frame to frame, making nothing per pose.</summary>
+    private bool DecodePoses(ReadOnlySpan<byte> bytes)
+    {
+        _heldPoses ??= new BonePose[RenderPacket.MaxCount];
+        if (!PoseFrame.TryRead(bytes, _heldPoses, out _heldCount, out _, out _, out var error))
+        {
+            Fail($"Frame {_frames}: the contract codec refused the poses-only frame: {error}");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Moves every bone the frame carries, the way Godot's own animation writes them, as position and rotation.</summary>
+    private void ApplyPoses(ReadOnlySpan<BonePose> poses)
+    {
+        foreach (ref readonly var pose in poses)
+        {
+            if (_avatars.TryGetValue(pose.EntityId, out var avatar))
+            {
+                var r = pose.Rotation;
+                var p = pose.Position;
+                var bone = (int)pose.BoneId;
+                avatar.Skeleton.SetBonePoseRotation(bone, new Quaternion(r.X, r.Y, r.Z, r.W));
+                avatar.Skeleton.SetBonePosePosition(bone, new Vector3(p.X, p.Y, p.Z));
+            }
+        }
     }
 
     /// <summary>Moves every node the packet describes: avatar roots, instanced scene meshes, bone poses, lights.</summary>

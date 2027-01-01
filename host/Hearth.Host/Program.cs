@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Net;
 using System.Security.Cryptography;
@@ -41,6 +42,7 @@ public static class Program
                 "schema" => SchemaCommand(args),
                 "kindling" => KindlingCommand(args),
                 "host" => HostCommand(args),
+                "lint" => LintCommand(args),
                 _ => Fail($"Unknown command \"{args[0]}\"."),
             };
         }
@@ -68,8 +70,104 @@ public static class Program
             hearth kindling test <file>            Run the Ember's tests headlessly
             hearth kindling schema-pack             The catalogue of types, built-ins and schemas that Forge reads
             hearth host run <world> [--ticks N] [--fire Component.event(fixture)] [--realtime] [--listen host:port] [--agent NAME] [--chronicle]
+            hearth lint <world> [--hz 90] [--pixels WIDTHxHEIGHT] [--passes N] [--meshes file.json]
+                                                Price the scene's frame against the budget rule: a quarter of the frame to spare
 
             """);
+    }
+
+    /// <summary>
+    /// Prices a world's render packet with the frame budget rule and prints the ledger. Exit 0 within
+    /// the ceiling, 1 over it, 2 when a mesh's cost is not known. The model is the first renderer
+    /// spike's, measured on one laptop; the numbers say what that machine would spend.
+    /// </summary>
+    private static int LintCommand(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            return Fail("usage: hearth lint <world> [--hz 90] [--pixels WIDTHxHEIGHT] [--passes N] [--meshes file.json]");
+        }
+
+        var hertz = 90.0;
+        var pixels = 4032L * 2240L;
+        var passes = 2;
+        string? catalogue = null;
+        var world = string.Empty;
+        for (var i = 1; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--hz" when i + 1 < args.Length && double.TryParse(args[++i], CultureInfo.InvariantCulture, out var hz) && hz > 0:
+                    hertz = hz;
+                    break;
+                case "--pixels" when i + 1 < args.Length && args[++i].Split('x') is [var width, var height] && long.TryParse(width, out var w) && long.TryParse(height, out var h) && w > 0 && h > 0:
+                    pixels = w * h;
+                    break;
+                case "--passes" when i + 1 < args.Length && int.TryParse(args[++i], out var count) && count >= 1:
+                    passes = count;
+                    break;
+                case "--meshes" when i + 1 < args.Length:
+                    catalogue = args[++i];
+                    break;
+                case var path when world.Length == 0 && !path.StartsWith("--", StringComparison.Ordinal):
+                    world = path;
+                    break;
+                default:
+                    return Fail($"Unknown or incomplete option \"{args[i]}\".");
+            }
+        }
+
+        var loaded = WorldFolder.Load(world);
+        if (loaded.IsError)
+        {
+            return Fail(loaded.Error!.ToString());
+        }
+
+        // A world folder records its meshes' costs beside its body; --meshes names another.
+        if (catalogue is null && Directory.Exists(world) && File.Exists(Path.Combine(world, "meshes.json")))
+        {
+            catalogue = Path.Combine(world, "meshes.json");
+        }
+
+        var meshes = new Dictionary<UInt128, MeshFact>();
+        if (catalogue is not null)
+        {
+            var read = FrameBudget.ReadCatalogue(File.ReadAllText(catalogue));
+            if (read.IsError)
+            {
+                return Fail(read.Error.ToString());
+            }
+
+            meshes = read.Value.ToDictionary(static pair => pair.Key, static pair => pair.Value);
+        }
+
+        var packet = PacketBuilder.Build(loaded.Value.World, 1, fullReload: true);
+        var cost = FrameBudget.Price(packet, meshes, pixels, passes, hertz);
+        Console.WriteLine($"scene          {packet.Draws.Count} draws, {packet.Lights.Count} lights, {packet.Poses.Count} poses");
+        Console.WriteLine($"frame          {cost.FrameMs:F2} ms at {hertz} Hz; the scene may spend {cost.CeilingMs:F2} ms, a quarter to spare");
+        Console.WriteLine($"room           {cost.FixedMs:F2} ms   fixed, at {pixels:N0} pixels");
+        Console.WriteLine($"triangles      {cost.TriangleMs:F2} ms   {cost.TrianglePasses:N0} triangle-passes at {FrameCostModel.Spike.TrianglePassNs} ns");
+        Console.WriteLine($"draws          {cost.DrawMs:F2} ms   {packet.Draws.Count} at {FrameCostModel.Spike.DrawUs} us");
+        Console.WriteLine($"poses          {cost.PoseMs:F2} ms   {packet.Poses.Count} at {FrameCostModel.Spike.PoseUs} us");
+        Console.WriteLine($"total          {cost.TotalMs:F2} ms   {cost.Share:P0} of the ceiling");
+        if (cost.Unpriced.Count > 0)
+        {
+            Console.WriteLine($"unpriced       {cost.Unpriced.Count} mesh(es) have no cost in the catalogue: {string.Join(", ", cost.Unpriced.Distinct().Select(static m => m.ToString("x")[..16]))}");
+        }
+
+        Console.WriteLine($"verdict        {cost.Verdict switch
+        {
+            FrameVerdict.Within => "within the budget",
+            FrameVerdict.AtTheCeiling => "at the ceiling",
+            FrameVerdict.Over => "over the budget",
+            _ => "priced only in part: give a mesh catalogue with --meshes",
+        }}");
+        return cost.Verdict switch
+        {
+            FrameVerdict.Over => 1,
+            FrameVerdict.Unpriced => 2,
+            _ => 0,
+        };
     }
 
     private static int KindlingCommand(string[] args)

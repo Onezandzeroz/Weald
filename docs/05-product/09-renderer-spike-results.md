@@ -196,6 +196,43 @@ in the third run every phase of the contract's work ran about twice as long as u
 second, and all 23 late frames fall inside it. A pass there covers the reference setting; a miss
 there settles nothing about it, which is why the reference setting was run on its own.
 
+## Phase 1, slice 2: from the spike
+
+Three things were carried out of this spike into Phase 1. Their code is in the repository as of
+2027-01-01; their numbers are taken on a quiet machine, and the ones not yet taken say so.
+
+**The codec makes nothing per pose.** The spike above sent a full packet every frame and read it
+back as a record per draw and per pose, with two arrays each, on both sides of the contract. The
+gate's own frame logs give the old path's cost: 2.9 ms of contract work a frame at 50 avatars
+(build 0.81, encode 0.61, decode 0.87, apply 0.63 ms), and the tail runs' collection columns show
+860 KB allocated a frame, with 359 to 442 gen0 and 192 to 236 gen1 collections in a run of about
+4,000 frames. The contract already had a flag for the case: a client that has the scene sends only
+what moved. The spike now sends the full packet once and poses-only frames after, read into a
+buffer it keeps, and the feed writes them from one it keeps too. A headless run of 340 measured
+frames at 50 avatars, 2,750 poses each, spends 1.1 ms on the contract a frame (build 0.16, encode
+0.27, decode 0.31, apply 0.34 ms), allocates 0.8 KB a frame, which is the engine's own, and
+collects nothing. The contract's cost per avatar above, 39 to 56 µs, was taken on the old path and
+will be re-measured on the new with the matrix below.
+
+**The frame budget rule has a first form.** `hearth lint <world>` prices a scene's render packet
+with what this spike measured: the room's fixed 2.5 ms at 9 million pixels, a triangle in a pass
+at 0.5 ns, a draw at 1.5 µs and a pose at 0.11 µs, against three quarters of the frame. It is
+calibrated on the recorded frame above: 6,151,670 primitives for 5.645 ms, which the model puts at
+5.58 ms. A mesh it cannot price is named and the verdict says so; a world folder carries its
+meshes' triangles in `meshes.json`, and an importer will write it. Both corpus worlds lint within
+the budget. The rule does not yet price lights, transparency, particles or the engine's skeleton
+update, and its numbers are this laptop's.
+
+**The stall has its timeline, not yet its answer.** The frame log now carries the engine's process
+and physics steps for the frame before and the wall clock each frame began at, and
+`stall_timeline.py` prints every frame over a threshold with where its time went: the contract's
+work, the engine's two steps, the GPU's render, or outside the engine's frame, in the wait for the
+compositor, the driver or the system. A headless run places its one slow frame, the second, outside
+the engine's frame, as a start-up frame should be. The runs that will place the 80 to 125 ms stall
+at 50 avatars are **not yet taken**: they need the desktop matrix on a quiet, cool machine, which
+is the operator's to give, and the result is recorded here when they are. Until then the stall is
+bounded only by what the frame log already showed: not the contract's work, and not a collection.
+
 ## Where the tail comes from
 
 **The collector is not it.** The pose record is a class with two arrays, so 50 avatars allocate
@@ -342,7 +379,7 @@ reached the user's screen once.
 - Monado, which is not installed.
 - The Unity comparison, which the roadmap's letter calls for on a miss and which is held for
   Phase 1, against real avatars.
-- The attribution of the long stall at 50 avatars, which the frame log does not reach. It is a
-  Phase 1 row.
+- The attribution of the long stall at 50 avatars, which the frame log of this version does not
+  reach. It is a Phase 1 row, and its first step is below.
 - Real avatars. The mannequin has no toon shader, outlines, layered clothing, spring bones or
   blendshapes, so the per-avatar number is a floor.

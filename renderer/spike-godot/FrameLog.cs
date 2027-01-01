@@ -35,7 +35,24 @@ public sealed class FrameLog : IDisposable
     /// <param name="Decode">Reading it back on the renderer's side.</param>
     /// <param name="Apply">Turning the packet into Godot nodes: bone poses, transforms, lights.</param>
     /// <param name="Gpu">What the engine reports for the GPU's render of the frame before this one.</param>
-    public readonly record struct Sample(double Interval, double Build, double Encode, double Decode, double Apply, double Gpu, int DrawCalls, long Primitives);
+    /// <param name="Process">The engine's process step of the frame before this one, as Godot reports it: every node's work, this one's included.</param>
+    /// <param name="Physics">The engine's physics step of the frame before this one.</param>
+    /// <param name="UnixMs">The wall clock when this frame began, to line a frame up with a system log.</param>
+    public readonly record struct Sample(double Interval, double Build, double Encode, double Decode, double Apply, double Gpu, int DrawCalls, long Primitives, double Process, double Physics, double UnixMs);
+
+    /// <summary>
+    /// Where a frame's time went, which is what attributes or bounds a stall. The contract's work is
+    /// read in the frame itself; the engine's process and physics are Godot's for the frame before; what
+    /// is left of the interval was spent outside the engine's frame, in the wait for the compositor, the
+    /// driver or the system.
+    /// </summary>
+    public readonly record struct Timeline(double Interval, double Contract, double Process, double Physics, double Gpu)
+    {
+        /// <summary>The interval less the contract's work and the engine's two steps. Small and it is the wait between frames.</summary>
+        public double Outside => Interval - Contract - Process - Physics;
+    }
+
+    public Timeline Of(Sample sample) => new(sample.Interval, sample.Build + sample.Encode + sample.Decode + sample.Apply, sample.Process, sample.Physics, sample.Gpu);
 
     /// <summary>What the garbage collector did between this frame and the last: bytes allocated, and collections by generation.</summary>
     private readonly record struct Collections(long AllocatedBytes, int Gen0, int Gen1, int Gen2);
@@ -44,6 +61,7 @@ public sealed class FrameLog : IDisposable
     [
         "frame", "interval_ms", "build_ms", "encode_ms", "decode_ms", "apply_ms", "gpu_ms", "draw_calls", "primitives",
         "alloc_kb", "gen0", "gen1", "gen2",
+        "process_ms", "physics_ms", "unix_ms",
     ];
 
     private readonly StreamWriter? _writer;
@@ -87,7 +105,8 @@ public sealed class FrameLog : IDisposable
         if (_writer is not null)
         {
             _writer.WriteLine(string.Join(", ", _frames, Millis(sample.Interval), Millis(sample.Build), Millis(sample.Encode), Millis(sample.Decode), Millis(sample.Apply), Millis(sample.Gpu), sample.DrawCalls, sample.Primitives,
-                collected.AllocatedBytes / 1024, collected.Gen0, collected.Gen1, collected.Gen2));
+                collected.AllocatedBytes / 1024, collected.Gen0, collected.Gen1, collected.Gen2,
+                Millis(sample.Process), Millis(sample.Physics), sample.UnixMs));
         }
 
         if (!measured)

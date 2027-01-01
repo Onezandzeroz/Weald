@@ -58,6 +58,10 @@ prints the tick count, the chronicle length, the packet the renderer would recei
 content hash. The hash must equal the one in `corpus/worlds/first-light/world.sha256`; the
 `hearth hash` command prints it for any record.
 
+`hearth lint <world>` prices a scene's frame against the frame budget rule, a quarter of the frame
+to spare, with what the renderer spike measured on one machine; a world folder records its meshes'
+triangles in `meshes.json`, and a mesh without a cost is named rather than guessed.
+
 The second line runs a world that carries its own behaviour. A world folder holds
 `world.body.json`, the Kindling it runs under `kindling/`, the native schemas it needs under
 `schemas/`, and its frozen hash. The host compiles the Kindling, attaches each Ember to the entity

@@ -21,6 +21,9 @@ public static class WorldFolder
 
     public const string HashFile = "world.sha256";
 
+    /// <summary>What each mesh in the body costs to draw, as the importer records it; read by the frame budget rule, and not part of the hash.</summary>
+    public const string MeshesFile = "meshes.json";
+
     /// <summary>Loads a world folder, or a record or bare body file. The Embers come back compiled and unattached.</summary>
     public static Result<LoadedWorld> Load(string path)
     {

@@ -46,6 +46,8 @@ public sealed class StressFeed
 
     private byte[] _buffer = [];
 
+    private BonePose[]? _poses;
+
     public StressFeed(string repoRoot, int avatars, int extraDraws)
     {
         _extraDraws = extraDraws;
@@ -164,6 +166,44 @@ public sealed class StressFeed
         }
 
         return built with { Poses = poses };
+    }
+
+    /// <summary>
+    /// The next frame's poses in a buffer kept from frame to frame, so a frame costs no object per
+    /// bone. Nothing else moves after the first packet: the draw list and the lights stand.
+    /// </summary>
+    public ReadOnlySpan<BonePose> NextPoses(double delta)
+    {
+        _time += (float)delta;
+        _frame++;
+        _world.Tick++;
+        _poses ??= new BonePose[_avatars.Length * Rig.Bones.Length];
+        var at = 0;
+        for (var a = 0; a < _avatars.Length; a++)
+        {
+            var cycle = _time * MathF.PI * 2 * 1.3f + a * 0.618034f * MathF.PI * 2;
+            var swing = MathF.Sin(cycle);
+            for (var b = 0; b < Rig.Bones.Length; b++)
+            {
+                var (position, rotation) = PoseFor(Rig.Bones[b], cycle, swing);
+                _poses[at++] = new BonePose(_avatarIds[a], (uint)b, rotation.X, rotation.Y, rotation.Z, rotation.W, position.X, position.Y, position.Z);
+            }
+        }
+
+        return _poses.AsSpan(0, at);
+    }
+
+    /// <summary>Encodes a poses-only frame with the contract's codec, into the buffer reused from frame to frame.</summary>
+    public ReadOnlySpan<byte> EncodePoses(ReadOnlySpan<BonePose> poses)
+    {
+        var length = PoseFrame.ByteLength(poses.Length);
+        if (_buffer.Length < length)
+        {
+            _buffer = new byte[length];
+        }
+
+        PoseFrame.Write(_frame, _world.Tick, poses, _buffer);
+        return _buffer.AsSpan(0, length);
     }
 
     /// <summary>
