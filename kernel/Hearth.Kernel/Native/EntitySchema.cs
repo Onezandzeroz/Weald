@@ -13,6 +13,7 @@ namespace Hearth.Kernel.Schemas;
 [NativeComponent(EntitySchema.Name, Major = Major)]
 [NativeVersion(0, "The built-in fields of every entity: its place in the tree, its local transform, its name and tags. An entity's own fields are a component like any other, so validation, version tolerance and unknown-field preservation apply to the tree itself.")]
 [NativeVersion(1, "The built-in fields of every entity: its place in the tree, its local transform, its name and tags, and the context values it provides to what hangs under it. An entity's own fields are a component like any other, so validation, version tolerance and unknown-field preservation apply to the tree itself.")]
+[NativeVersion(2, "The built-in fields of every entity: its place in the tree, its local transform, its name and tags, the context values it provides to what hangs under it, and, for an element materialised from a Prototype, the instance it belongs to and its path in that instance's body. An entity's own fields are a component like any other, so validation, version tolerance and unknown-field preservation apply to the tree itself.")]
 public static partial class EntitySchema
 {
     public const string Name = "core.entity";
@@ -56,6 +57,15 @@ public static partial class EntitySchema
     /// <summary>True when what hangs under the entity inherits no context from above it. Since v1.1.</summary>
     [NativeField(ContextClosedField, "contextClosed", "bool", Default = "false", Since = 1, Hint = "True when what hangs under this entity inherits nothing from above it: a use under a closed scope resolves on this entity or below it, or is missing.")]
     public const int ContextClosedField = 11;
+
+    /// <summary>For an element materialised from a Prototype, its path in the instance's body. Since v1.2.</summary>
+    [NativeField(BodyPathField, "bodyPath", "string", Default = "\"\"", Since = 2, Hint = "For an element materialised from a Prototype, its path in the instance's body. Empty on anything else.")]
+    public const int BodyPathField = 12;
+
+    /// <summary>For an element materialised from a Prototype, the instance it belongs to, which removes it when the instance goes. Since v1.2.</summary>
+    [NativeField(InstanceOfField, "instanceOf", "ref(entity)", Since = 2, Hint = "For an element materialised from a Prototype, the instance it belongs to. None on anything else.")]
+    [NativeRelation(RelationKind.Link, Cardinality.One, OnTargetRemoved.Cascade)]
+    public const int InstanceOfField = 13;
 
     /// <summary>A context name: dotted lowerCamel segments, such as <c>outfit.accent</c> or <c>world.rules.maxSpeed</c>.</summary>
     public static readonly Regex ContextNamePattern = new(@"^[a-z][A-Za-z0-9_]*(\.[a-z][A-Za-z0-9_]*)*$", RegexOptions.Compiled);

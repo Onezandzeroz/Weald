@@ -29,7 +29,7 @@ exists; the rest is named), **in progress** (the slice is under way), **not star
 
 | Work | Status | What exists | Verified by |
 |---|---|---|---|
-| Entity model | **partial** | The Phase 0 entity tree, components, relations with the three on-removed rules, layers with drafts and promotion, the one front door, the chronicle with replay, canonical form and the content hash. An Ember's compiled schema registers like any component, with field ids stable across reordering. A native component is defined once in C# and its schema is generated as the kernel compiles, the content hash is a trie kept up to date as the world changes, and a still scene's packet is kept while nothing changes. Not yet: Prototypes, overrides, sockets and variants; modules by hash. | 227 kernel tests, among them the architecture rules checked against compiled metadata, the generated schemas held to their golden files, the kept trie held to one built from the state after any sequence of changes, and a still scene's packet held to the one before it. Slice 3 is in progress. |
+| Entity model | **partial** | The Phase 0 entity tree, components, relations with the three on-removed rules, layers with drafts and promotion, the one front door, the chronicle with replay, canonical form and the content hash. An Ember's compiled schema registers like any component, with field ids stable across reordering. A native component is defined once in C# and its schema is generated as the kernel compiles, the content hash is a trie kept up to date as the world changes, and a still scene's packet is kept while nothing changes. A Prototype is an entity carrying `core.prototype`; an instance materialises its body as ordinary entities with derived ids and is edited through `core.override` components, a resident's own edits captured at the front door; sockets take another Prototype's instance; a pinned instance stays on its snapshot. Not yet: variants; modules by hash; the text of a Prototype in Kindling. | 249 kernel tests, among them the architecture rules checked against compiled metadata, the generated schemas held to their golden files, the kept trie held to one built from the state after any sequence of changes, a still scene's packet held to the one before it, and eighteen that materialise an instance, follow its Prototype, keep an override through the Prototype's change, refuse what no override can say, and load it all back from a record. Slice 3 is in progress: milestones 3 and 4 are next. |
 | Behaviour | **in progress**, slice 1 done | Kindling grammar version 1, a draft until G2: expressions with units and checked arithmetic, statements, handlers with guards, functions, tests, `provide` and `use`, collections. The checker, the compiler to bytecode, the VM with fuel, `try`/`recover` and virtual time, and the runtime that binds Embers to the reactive graph and the handler queue. The commands `hearth kindling check`, `print`, `test` and `schema-pack`. Not yet: the language server, the linter, collapse and inline, the per-tick arena, and the `why` query of debug mode. | The vectors `door`, `context` and `collections` pass their own tests through the CLI. A fuel exhaustion, a denied need and a division by zero each land as typed errors on the status and in the chronicle. The same seed and ticks give the same replay. |
 | Persistence | **partial** | Phase 0's records, stores, canonical form and hash, and the first corpus fixture. A world folder now carries the Kindling it runs and the native schemas it needs, and its Embers adopt the components the body saved. Not yet: the package format v1, a content-addressed store, migration chains, a gate that loads the corpus in CI. | The corpus gate: `first-light` and `door-world` load and hash to their frozen hashes. |
 | Sessions | **not started** | Phase 0's replication v0 over a loopback. Slice 5 carries content, stream and intent, leases and a TCP transport. | 8 replication tests. |
@@ -153,6 +153,119 @@ digest, and read past a node's input into stale bytes; the corpus pins and the f
 showed both within one run. The comparison walk named a leaf that differed on both sides twice.
 
 Milestone 1 is complete: 283 tests pass, kernel 227.
+
+**Milestone 2, Prototypes as data, as designed on 2027-01-01** (mine unless you say otherwise;
+built in the order listed):
+
+- A Prototype is an entity carrying `core.prototype`: `parameters`, a map from name to a tagged
+  default; `sockets`, a map from name to a body path; and `affordances`. Its body is the entity
+  subtree under it. Its ports are an Ember's: an Ember on the Prototype's root compiles to a schema
+  with events and actions, as it does today, so there is no second port model.
+- An instance is an entity carrying `core.instance`, `prototype`, `tracking` and `snapshot`, whose
+  children are a body materialised from the Prototype: real entities, with ids derived from the
+  instance's id and each path, so a path keeps its entity across recomputes and everything
+  downstream, the packet, replication and Embers, sees ordinary entities. The instance entity takes
+  the Prototype root's place, and its own transform is its own.
+- An override is one `core.override` component on the instance: `op` (`set`, `remove`, `move`,
+  `add`), `path`, `field`, `value`, `parent`, `index` and `prototype`. One edit is one component:
+  chronicled, replicated, inspected and undone like any other, in the order of the instance's
+  component list. A path is the names from the body's root, `Frame/Shelf`, with `[n]` for a name
+  repeated among siblings; a field is named, not numbered.
+- A resident's edit inside an instance is captured at the front door. A field write, a removal or a
+  move on a materialised entity becomes an override on the instance that owns it, the nearest
+  instance above. The system's writes, an Ember's drives among them, are not captured: they are the
+  world running. Content is added under an instance through a socket and a Prototype, never by a
+  bare add.
+- When a Prototype changes, its tracking instances recompute in the tick's intake phase. Only what
+  differs is written, and a field the instance's own logic has moved is left alone unless it is
+  overridden: three values decide, the one the Prototype last gave, the one there now and the one
+  the Prototype gives now. A pinned instance keeps a snapshot of the body it was pinned to, as text
+  on the instance.
+- A socket is a named body path where content may be added, and an add places an instance of
+  another Prototype there. An override whose path has left the Prototype is kept and not
+  materialised, and the chronicle says so.
+- For now a record saves materialised bodies as the ordinary entities they are. Leaving them out
+  and recomputing on load is the persistence slice's question.
+
+**Milestone 2 as built**, 2027-01-01, in the order above, with the calls taken on the way.
+
+*Three schemas and a minor.* `core.prototype`, `core.instance` and `core.override` are defined like
+the other native components and generated with them; `core.entity` is at 1.2 with `bodyPath` and
+`instanceOf`, a link that cascades, so removing an instance removes its body. There are eleven
+golden files, each held byte for byte and by its fingerprint. An override's `op` is an enum, and
+its `fields` is a map from a field's name to the value in its tagged form, so an override needs no
+schema to be read and a client a minor behind can carry one it cannot interpret.
+
+*A body as data.* `Body` reads a Prototype's subtree as a tree of elements and the parts on them,
+each with its fields; the root's mark is read with it, so a snapshot keeps the Prototype's sockets.
+Each element is named among its siblings by its name, or by six characters of its source when a
+sibling shares the name or it has none, which is what keeps a path steady as other siblings come
+and go. `Body.Write` is compact text with every value tagged, `Body.Hash` is what a Prototype is,
+with a version label, and `Body.Parse` reads a snapshot back. A copy's id is
+`Derivation.Of(instance, source)`: the first sixteen bytes of a hash over a domain, the instance
+and the source, so it is the same on every machine and never an id anything else has.
+
+*The runtime.* `PrototypeRuntime` binds to the tick loop and settles after each intake, in passes
+of up to sixteen, since a pass can place a nested instance that the next pass materialises. A
+recompute reads the body from the Prototype or the snapshot, writes the structural overrides into
+it and then the field overrides, and diffs it against what is there: a new element is added with its
+derived id and its parts in one commit, one that left the body is removed, one that hangs elsewhere
+is reparented through the front door's own parent write, and where the order differs it is written
+once every element is there. Fields follow the three-way rule above. A settled instance costs
+nothing: a recompute with no difference writes nothing.
+
+*Behaviour inside a Prototype.* An Ember on a Prototype's root, or anywhere in its body, runs in
+each instance on its own: a materialised part whose schema a brought-up Ember compiles to is
+adopted as a loaded world's components are, and retired with the part. An Ember whose component
+leaves the world in any other way is retired at the next intake, so none runs again against an id
+nothing answers. An Ember's writes are the system's and are never captured as overrides.
+
+*The front door, widened for bodies.* Three rules changed, each in the front door's own terms. A
+set may build on what an earlier change of it creates: attach to it, hang under it or write one of
+its fields, with the set still checked whole before anything lands, which is what a replicated
+batch will need too. Only the system may write an entity's `children` or `components` list, and
+only as the same members in another order. And nothing more may be done in a set to what an
+earlier change of it removes: the first version of the runtime removed an element and then wrote
+its path, and the world crashed at execution instead of refusing at planning.
+
+*The capture.* `World.Commit` asks `Capture` to rewrite a resident's set before it is planned. A
+field write on a materialised element becomes a `set` override on its instance, one per element and
+grown by each write, beside the write itself, so the change shows at once; a part's field is keyed
+by its schema's short name as it is, `toggle.isOn`. A parent write becomes a `move` beside the
+write, a removal a `remove` beside the removal, and removing what an `add` placed undoes the add.
+Refused, with the reason `materialised` and the instance named, and with nothing landing: a bare
+element or a part added under a materialised element or an instance's root, a derived part removed,
+a list, a mark or a context written, and an item change. The same set comes back when nothing in it
+touched an instance, so an ordinary commit allocates nothing.
+
+*The calls taken.*
+
+- The files live with the entity model, in `Hearth.Kernel.Model`; there is no
+  `Hearth.Kernel.Prototypes` namespace. A class and a namespace of one name made `Prototypes.Instantiate`
+  resolve to the namespace from the tests.
+- A repeated name is `Shelf#1a2b3c`, not `Shelf[2]`: the suffix follows the element wherever it
+  moves, where an index would name whichever sibling came to be second.
+- A removal and a move land at once, as a field write does, not at the next settle.
+- An override's `fields` is one map per element, not a `field` and a `value` per component: a
+  grab that writes a position each frame grows one override instead of adding one each tick.
+
+*What the tests found.* An override's `op` was written as a string where the schema says an enum,
+so every explicit override was refused by validation and, with it, the resident's own write. A move
+rewrote the moved element's path without reparenting it, so the old parent's diff then took it for
+gone and removed it. A placed element had a name in the body and none on its entity. A part placed
+with its element would have shared the element's id. An override's value was read back as raw text
+rather than as the value it tagged. The body was not given its paths before the structural
+overrides were applied. Every recompute wrote each element's marks again, a commit per settle for
+nothing. Each is a test now.
+
+Milestone 2 is complete: 305 tests pass, kernel 249. `hearth host run` creates the runtime with the
+world's Embers, prints how many instances the world holds, and each notice a recompute gives.
+
+**Open from milestone 2, for milestone 4 or later:** `hearth host run --fire` names a component by
+its short name and insists on exactly one in the world; with a Prototype and its instances there
+are several, so the corpus world of milestone 4 needs a way to name an instance's part. A save
+keeps materialised bodies as they stand; whether a record leaves them out and recomputes on load is
+the persistence slice's question.
 
 ## Carried in from Phase 0
 

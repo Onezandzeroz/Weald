@@ -1,0 +1,11 @@
+{
+  "name": "core.prototype",
+  "major": 1,
+  "minor": 0,
+  "description": "Marks an entity as a Prototype: a reusable thing whose body is the entity subtree under it. An instance of it is an entity carrying core.instance, whose own children are a body materialised from this one.",
+  "fields": [
+    { "id": 1, "name": "parameters", "type": "map(string, raw)", "default": {}, "hint": "The settings an instance may override, each with its tagged default." },
+    { "id": 2, "name": "sockets", "type": "map(string, string)", "default": {}, "hint": "Named places in the body, by path, where an instance may add content." },
+    { "id": 3, "name": "affordances", "type": "list(string)", "default": [], "hint": "What the thing is for, in words a machine reads: grasp, sit, open, read." }
+  ]
+}

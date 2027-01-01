@@ -94,6 +94,15 @@ public sealed class Entity
 
     public IReadOnlyList<string> Tags => Fields.Get<ListValue>(EntitySchema.TagsField)?.Items.OfType<StringValue>().Select(static s => s.Item).ToArray() ?? [];
 
+    /// <summary>The instance this element was materialised for, or empty when it is no instance's.</summary>
+    public ElementId InstanceOf => Fields.Get<RefValue>(EntitySchema.InstanceOfField) is { IsNone: false } from ? from.Target : ElementId.Empty;
+
+    /// <summary>This element's path in its instance's body, or empty when it is no instance's.</summary>
+    public string BodyPath => Fields.Get<StringValue>(EntitySchema.BodyPathField)?.Item ?? string.Empty;
+
+    /// <summary>True for an element a Prototype's body was materialised into: a resident's edit here is an override on its instance.</summary>
+    public bool IsMaterialised => !InstanceOf.IsEmpty;
+
     private IReadOnlyList<ElementId> RefList(int fieldId) =>
         Fields.Get<ListValue>(fieldId)?.Items.OfType<RefValue>().Select(static r => r.Target).ToArray() ?? [];
 

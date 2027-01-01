@@ -118,6 +118,20 @@ An **instance** takes its structure from a Prototype and adds its own **override
 
 Each instance chooses how it follows its Prototype. **Tracking** instances follow new compatible versions. **Pinned** instances stay on one content hash. A builder editing a Prototype in a live session sees every tracking instance update on the spot.
 
+#### As built, 2027-01-01
+
+The kernel carries this model in its own terms; the text above is what it is for.
+
+- **A Prototype is an entity with a `core.prototype` component.** The component holds `parameters`, each with its tagged default, `sockets`, a map from a name to a body path, and `affordances`. The body is the entity subtree under it. The Prototype's ports are an Ember's: an Ember on the body compiles to a schema with events and actions as any Ember does, and runs in each instance on its own.
+- **An instance is an entity with a `core.instance` component**: the Prototype it names, whether it tracks, and the snapshot a pinned instance keeps. Its children are the body materialised: ordinary entities whose ids are derived from the instance's id and each one's source, so a copy keeps its entity across recomputes and everything downstream sees ordinary entities. Each carries `instanceOf`, a link that cascades, and `bodyPath`. The instance entity takes the Prototype root's place and keeps its own transform.
+- **A path names an element of a body** by its names from the root, `Frame/Shelf`. A name shared by siblings is told apart by six characters of its source, `Shelf#1a2b3c`, which follows the element wherever it moves.
+- **An override is one `core.override` component on the instance**: an `op` of `set`, `remove`, `move` or `add`, the `path` it is about, and for a set the fields it writes, each by name with its tagged value; an entity's field is named as it is and a part's by its schema's short name, `toggle.isOn`. A `move` names the new parent and an index; an `add` names a socket or a path and the Prototype placed there. One edit is one component: chronicled, replicated, inspected and undone like any other.
+- **A resident's edit inside an instance is captured at the front door.** A field write, a reparenting or a removal on a materialised element lands as it was made and is recorded as an override beside it. The system's writes are not captured: they are the world running. What no override can say is refused with the reason: a bare element or part added under an instance, a derived part removed, a list or a mark written.
+- **A tracking instance recomputes in the tick its Prototype changes.** The body is read from the Prototype, the overrides are applied to it, and only what differs is written. A field follows the Prototype when the instance still holds what it was last given; a field the instance's own logic moved is left alone unless an override sets it. A pinned instance reads its body from its snapshot, which is the Prototype's body as text, hashed as a Prototype is.
+- **The front door admits a body whole.** A change may attach to, hang under or write a field of an element an earlier change in the same set creates; the system may put an entity's children in another order; and nothing may be done in a set to what an earlier change of it removes.
+
+Variants are not built; they are milestone 3 of slice 3, with modules.
+
 ### Variants
 
 A Prototype may offer **variants**: named option sets such as `theme: warm | cool | mono`. A variant is a layer of opinions over the base. An instance selects a variant and may still override individual fields. Themes for a whole UI ship as one variant set instead of a hundred duplicated panels.

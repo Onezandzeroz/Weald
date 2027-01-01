@@ -573,9 +573,29 @@ public sealed class World
         }
 
         var resident = actor.IsSystem ? Resident.System : _residents[actor];
+
+        // A resident's edit inside an instance is kept as an override on that instance, or refused with the reason.
+        if (!actor.IsSystem)
+        {
+            var captured = Capture.Rewrite(this, set);
+            if (captured.IsError)
+            {
+                return Result<CommitReceipt>.Fail(captured.Error);
+            }
+
+            set = captured.Value;
+        }
+
         var plan = new List<Planned>();
         foreach (var change in set.Changes)
         {
+            // What an earlier change of the set removes cannot be written, attached to or hung under in the same set.
+            var subject = Subject(change);
+            if (!subject.IsEmpty && GoneEarlier(plan, subject))
+            {
+                return Result<CommitReceipt>.Fail(new HearthError(ErrorCode.NotFound, $"{subject.ToShortString()} is removed earlier in this set, so nothing more can be done to it here.", PathOf(subject)));
+            }
+
             var planned = Plan(change, resident, layer, plan);
             if (planned.IsError)
             {
@@ -632,13 +652,13 @@ public sealed class World
         switch (change)
         {
             case SetField set:
-                return PlanSetField(set, actor, layer);
+                return PlanSetField(set, actor, layer, plan);
             case AddEntity add:
-                return PlanAddEntity(add, actor, layer);
+                return PlanAddEntity(add, actor, layer, plan);
             case RemoveEntity remove:
                 return PlanRemove(remove.Entity, actor, layer, change.Note, plan, isEntity: true);
             case AddComponent addComponent:
-                return PlanAddComponent(addComponent, actor, layer);
+                return PlanAddComponent(addComponent, actor, layer, plan);
             case RemoveComponent removeComponent:
                 return PlanRemove(removeComponent.Component, actor, layer, change.Note, plan, isEntity: false);
             case ProvideContext provide:
@@ -670,9 +690,91 @@ public sealed class World
         return decision.Allowed ? Result.Ok() : Result.Fail(decision.ToError(what));
     }
 
-    private Result<Planned> PlanSetField(SetField set, Resident actor, LayerId layer)
+    /// <summary>
+    /// The change of this set that creates an element, when an earlier one does: a later change may then attach
+    /// to it, hang under it or write one of its fields before anything is written. An instance's body lands
+    /// whole, as a replicated batch will.
+    /// </summary>
+    private static Planned? CreatedEarlier(List<Planned> plan, ElementId id) =>
+        plan.FirstOrDefault(item => (item.Kind is OpKind.AddEntity or OpKind.AddComponent) && item.Target == id);
+
+    /// <summary>The element a change is about: what it writes, removes, attaches to or hangs under. A notice is about nothing.</summary>
+    private static ElementId Subject(Change change) => change switch
     {
-        var writable = FieldToWrite(set.Holder, set.FieldId, actor, layer, out var isEntity, out _, out var named);
+        SetField set => set.Holder,
+        AddEntity add => add.Parent,
+        RemoveEntity remove => remove.Entity,
+        AddComponent component => component.Entity,
+        RemoveComponent component => component.Component,
+        SetItemAt item => item.Holder,
+        AppendItem append => append.Holder,
+        InsertItem insert => insert.Holder,
+        RemoveItemAt removeAt => removeAt.Holder,
+        SetKey setKey => setKey.Holder,
+        RemoveKey removeKey => removeKey.Holder,
+        ProvideContext provide => provide.Entity,
+        DropContext drop => drop.Entity,
+        _ => ElementId.Empty,
+    };
+
+    /// <summary>
+    /// True when an earlier change of the set removes the element, or the entity a component hangs on, or an
+    /// entity above it: every change is planned against the world as it stands, so one that depends on a
+    /// removal landing first would reach an element that is no longer there.
+    /// </summary>
+    private bool GoneEarlier(List<Planned> plan, ElementId element)
+    {
+        foreach (var removal in plan.Where(static item => item.Kind is OpKind.RemoveEntity or OpKind.RemoveComponent))
+        {
+            for (var current = element; !current.IsEmpty; current = Inside(current))
+            {
+                if (current == removal.Target)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The entity a component hangs on, the entity above an entity, or empty at the top or for an element nothing knows.</summary>
+    private ElementId Inside(ElementId id) =>
+        _components.TryGetValue(id, out var component) ? component.Owner : _entities.GetValueOrDefault(id)?.Parent ?? ElementId.Empty;
+
+    /// <summary>
+    /// A list of the tree's own members in another order: the same elements, each still a member, and nothing
+    /// else. Only the system writes these lists, to put what it materialised in the order the body says.
+    /// </summary>
+    private Result SameMembers(ElementId holder, int fieldId, Value value)
+    {
+        var entity = _entities[holder];
+        var current = Targets(entity.Fields.Get(fieldId) ?? ListValue.Empty).ToArray();
+        var proposed = Targets(value).ToArray();
+        if (current.Length != proposed.Length || !current.ToHashSet().SetEquals(proposed) || proposed.Distinct().Count() != proposed.Length)
+        {
+            return Result.Fail(new HearthError(ErrorCode.ValidationFailed,
+                $"{PathOf(holder)}/{_entitySchema.Field(fieldId)!.Name} must hold the same elements in another order, not another set of them.", PathOf(holder)));
+        }
+
+        foreach (var member in proposed)
+        {
+            var belongs = fieldId == EntitySchema.ChildrenField
+                ? _entities.GetValueOrDefault(member) is { } child && child.Parent == holder
+                : _components.GetValueOrDefault(member) is { } component && component.Owner == holder;
+            if (!belongs)
+            {
+                return Result.Fail(new HearthError(ErrorCode.ValidationFailed,
+                    $"{member.ToShortString()} is not a member of {PathOf(holder)}, so it cannot be ordered there.", PathOf(holder)));
+            }
+        }
+
+        return Result.Ok();
+    }
+
+    private Result<Planned> PlanSetField(SetField set, Resident actor, LayerId layer, List<Planned> plan)
+    {
+        var writable = FieldToWrite(set.Holder, set.FieldId, actor, layer, plan, out var isEntity, out _, out var named);
         if (writable.IsError)
         {
             return Result<Planned>.Fail(writable.Error!);
@@ -692,6 +794,15 @@ public sealed class World
             return Result<Planned>.Fail(budget.Error!);
         }
 
+        if (isEntity && set.FieldId is EntitySchema.ChildrenField or EntitySchema.ComponentsField)
+        {
+            var members = SameMembers(set.Holder, set.FieldId, set.Value);
+            if (members.IsError)
+            {
+                return Result<Planned>.Fail(members.Error!);
+            }
+        }
+
         foreach (var target in Targets(set.Value))
         {
             // A resident reference names a resident of the session rather than an element, so it is looked up there.
@@ -707,7 +818,7 @@ public sealed class World
             var newParent = Targets(set.Value).FirstOrDefault();
             if (!newParent.IsEmpty)
             {
-                if (!_entities.ContainsKey(newParent))
+                if (!_entities.ContainsKey(newParent) && CreatedEarlier(plan, newParent) is not { Kind: OpKind.AddEntity })
                 {
                     return Result<Planned>.Fail(new HearthError(ErrorCode.NotFound, $"Parent {newParent.ToShortString()} does not exist.", PathOf(set.Holder)));
                 }
@@ -725,10 +836,10 @@ public sealed class World
 
     /// <summary>
     /// The field a write names, after the checks every write shares: the actor may write, the holder
-    /// is there and the actor may see it on this layer, its schema is known, and the field is one of
-    /// the schema's and not structural.
+    /// is there, or an earlier change of the set creates it, and the actor may see it on this layer,
+    /// its schema is known, and the field is one of the schema's and not structural for a resident.
     /// </summary>
-    private Result FieldToWrite(ElementId holder, int fieldId, Resident actor, LayerId layer, out bool isEntity, out Schema? schema, out FieldDef? field)
+    private Result FieldToWrite(ElementId holder, int fieldId, Resident actor, LayerId layer, List<Planned> plan, out bool isEntity, out Schema? schema, out FieldDef? field)
     {
         schema = null;
         field = null;
@@ -739,26 +850,33 @@ public sealed class World
             return denied;
         }
 
-        isEntity = _entities.ContainsKey(holder);
-        var isComponent = _components.ContainsKey(holder);
+        var earlier = CreatedEarlier(plan, holder);
+        isEntity = _entities.ContainsKey(holder) || earlier is { Kind: OpKind.AddEntity };
+        var isComponent = _components.ContainsKey(holder) || earlier is { Kind: OpKind.AddComponent };
         if (!isEntity && !isComponent)
         {
             return Result.Fail(new HearthError(ErrorCode.NotFound, $"No element {holder.ToShortString()} to write."));
         }
 
-        var visibility = CheckWritable(holder, actor, layer);
-        if (visibility.IsError)
+        // An element the set creates was checked when its own change was planned.
+        if (earlier is null)
         {
-            return visibility;
+            var visibility = CheckWritable(holder, actor, layer);
+            if (visibility.IsError)
+            {
+                return visibility;
+            }
         }
 
-        schema = isEntity ? _entitySchema : _components[holder].Schema;
+        schema = isEntity
+            ? _entitySchema
+            : earlier is null ? _components[holder].Schema : Schemas.Latest(earlier.SchemaName!, earlier.Major);
         if (schema is null)
         {
             return Result.Fail(new HearthError(ErrorCode.Dormant, $"{PathOf(holder)} is dormant: this build does not know its schema, so it takes no part in simulation.", PathOf(holder)));
         }
 
-        if (isEntity && fieldId is EntitySchema.ChildrenField or EntitySchema.ComponentsField)
+        if (isEntity && fieldId is EntitySchema.ChildrenField or EntitySchema.ComponentsField && !actor.IsSystem)
         {
             return Result.Fail(new HearthError(ErrorCode.ValidationFailed, "Children and components are structural. Add or remove them instead of writing the list.", $"{PathOf(holder)}/{schema.Field(fieldId)!.Name}"));
         }
@@ -776,7 +894,7 @@ public sealed class World
     /// </summary>
     private Result<Planned> PlanItem(ElementId holder, int fieldId, Func<FieldDef, Value?, Result<Value>> apply, Resident actor, LayerId layer, List<Planned> plan, string? note)
     {
-        var writable = FieldToWrite(holder, fieldId, actor, layer, out _, out _, out var target);
+        var writable = FieldToWrite(holder, fieldId, actor, layer, plan, out _, out _, out var target);
         if (writable.IsError)
         {
             return Result<Planned>.Fail(writable.Error!);
@@ -951,7 +1069,7 @@ public sealed class World
         return Result.Ok();
     }
 
-    private Result<Planned> PlanAddEntity(AddEntity add, Resident actor, LayerId layer)
+    private Result<Planned> PlanAddEntity(AddEntity add, Resident actor, LayerId layer, List<Planned> plan)
     {
         var denied = WriteDenied(actor, layer, "Adding an entity");
         if (denied.IsError)
@@ -959,15 +1077,19 @@ public sealed class World
             return Result<Planned>.Fail(denied.Error!);
         }
 
-        if (!_entities.ContainsKey(add.Parent))
+        // A parent the set creates earlier was checked when its own change was planned.
+        if (!_entities.ContainsKey(add.Parent) && CreatedEarlier(plan, add.Parent) is not { Kind: OpKind.AddEntity })
         {
             return Result<Planned>.Fail(new HearthError(ErrorCode.NotFound, $"Parent {add.Parent.ToShortString()} does not exist."));
         }
 
-        var visibility = CheckWritable(add.Parent, actor, layer);
-        if (visibility.IsError)
+        if (_entities.ContainsKey(add.Parent))
         {
-            return Result<Planned>.Fail(visibility.Error!);
+            var visibility = CheckWritable(add.Parent, actor, layer);
+            if (visibility.IsError)
+            {
+                return Result<Planned>.Fail(visibility.Error!);
+            }
         }
 
         var id = add.Id ?? ElementId.New();
@@ -1010,7 +1132,7 @@ public sealed class World
         return new Planned { Kind = OpKind.AddEntity, Target = id, Fields = new FieldSet(fields), Note = add.Note };
     }
 
-    private Result<Planned> PlanAddComponent(AddComponent add, Resident actor, LayerId layer)
+    private Result<Planned> PlanAddComponent(AddComponent add, Resident actor, LayerId layer, List<Planned> plan)
     {
         var denied = WriteDenied(actor, layer, "Adding a component");
         if (denied.IsError)
@@ -1018,15 +1140,19 @@ public sealed class World
             return Result<Planned>.Fail(denied.Error!);
         }
 
-        if (!_entities.ContainsKey(add.Entity))
+        // An entity the set creates earlier was checked when its own change was planned.
+        if (!_entities.ContainsKey(add.Entity) && CreatedEarlier(plan, add.Entity) is not { Kind: OpKind.AddEntity })
         {
             return Result<Planned>.Fail(new HearthError(ErrorCode.NotFound, $"Entity {add.Entity.ToShortString()} does not exist."));
         }
 
-        var visibility = CheckWritable(add.Entity, actor, layer);
-        if (visibility.IsError)
+        if (_entities.ContainsKey(add.Entity))
         {
-            return Result<Planned>.Fail(visibility.Error!);
+            var visibility = CheckWritable(add.Entity, actor, layer);
+            if (visibility.IsError)
+            {
+                return Result<Planned>.Fail(visibility.Error!);
+            }
         }
 
         var id = add.Id ?? ElementId.New();

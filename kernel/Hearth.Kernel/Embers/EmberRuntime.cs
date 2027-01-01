@@ -813,6 +813,12 @@ public sealed partial class EmberRuntime
     /// <summary>True when the world changed in a way that may move a context binding: a value provided or withdrawn, a scope closed or opened, or an entity added or removed. Cleared when the bindings settle.</summary>
     private bool _contextMoved;
 
+    /// <summary>True when a component an Ember runs on left the world. The Ember is retired when the bindings settle.</summary>
+    private bool _componentGone;
+
+    /// <summary>The programs this runtime has brought up, by the schema each compiles to. A component that arrives later, as an instance's materialised part does, is adopted by the program that names its schema.</summary>
+    private readonly Dictionary<(string Schema, int Major), CompiledEmber> _programs = [];
+
     public EmberRuntime(TickLoop loop)
     {
         _loop = loop;
@@ -851,6 +857,11 @@ public sealed partial class EmberRuntime
     /// </summary>
     public Result<IReadOnlyList<EmberInstance>> AttachAll(IReadOnlyList<CompiledEmber> programs, ResidentId actor)
     {
+        foreach (var program in programs)
+        {
+            _programs[(program.Schema.Name, program.Schema.Major)] = program;
+        }
+
         var attached = new List<EmberInstance>();
         foreach (var entity in new[] { World.GetEntity(World.Root) }.Concat(World.Descendants(World.Root)).OfType<Entity>())
         {
@@ -1007,6 +1018,7 @@ public sealed partial class EmberRuntime
         }
 
         _instances.Add(instance);
+        _programs[(program.Schema.Name, program.Schema.Major)] = program;
 
         var denied = program.Schema.Needs.Where(need => !World.Grants(actor, need))
             .Select(need => new HearthError(ErrorCode.PermissionDenied, $"{program.Source.Name} needs {need}, which this world withholds. The Ember stays dormant until the need is met.", program.Schema.Name)
@@ -1052,8 +1064,47 @@ public sealed partial class EmberRuntime
         _instances.Remove(instance);
     }
 
+    /// <summary>
+    /// Retires the Embers running on a component that is about to leave the world, as an instance's part does
+    /// when its Prototype changes. Their nodes leave the graph before anything can evaluate them against it.
+    /// </summary>
+    public void Retire(ElementId component)
+    {
+        foreach (var instance in _instances.Where(instance => instance.Component == component).ToArray())
+        {
+            Detach(instance);
+        }
+    }
+
+    /// <summary>
+    /// Brings an Ember up on a component that is already on an entity, as a loaded world's components are
+    /// adopted: the program that names its schema keeps the values the component carries. A schema no brought-up
+    /// program names is left as it is, which is the ordinary case for an instance's materialised parts.
+    /// </summary>
+    public Result<EmberInstance> Adopt(ElementId entity, ElementId component)
+    {
+        if (World.GetComponent(component) is not { } loaded)
+        {
+            return Result<EmberInstance>.Fail(new HearthError(ErrorCode.NotFound, $"No component {component.ToShortString()} to adopt.", component.ToShortString()));
+        }
+
+        if (_instances.Any(instance => instance.Component == component))
+        {
+            return Result<EmberInstance>.Fail(new HearthError(ErrorCode.Conflict, $"An Ember already runs on {component.ToShortString()}.", component.ToShortString()));
+        }
+
+        return _programs.TryGetValue((loaded.SchemaName, loaded.Major), out var program)
+            ? Attach(program, entity, ResidentId.System, component)
+            : Result<EmberInstance>.Fail(new HearthError(ErrorCode.NotFound, $"No Ember brought up in this world compiles to {loaded.SchemaName}.", loaded.SchemaName));
+    }
+
     private void NoteWorld(ChronicleEvent change)
     {
+        if (change.Kind == OpKind.RemoveComponent)
+        {
+            _componentGone = true;
+        }
+
         if (_users == 0 || _contextMoved)
         {
             return;
@@ -1073,6 +1124,16 @@ public sealed partial class EmberRuntime
     /// </summary>
     public void SettleContext()
     {
+        if (_componentGone)
+        {
+            // An Ember whose component is gone must not run again against an id nothing answers.
+            _componentGone = false;
+            foreach (var instance in _instances.Where(instance => World.GetComponent(instance.Component) is null).ToArray())
+            {
+                Detach(instance);
+            }
+        }
+
         if (!_contextMoved)
         {
             return;

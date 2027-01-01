@@ -251,6 +251,10 @@ public static class Program
         graph.Bind(world);
         var loop = new TickLoop(world, graph);
         var runtime = new EmberRuntime(loop);
+
+        // An instance follows its Prototype in the tick it changes; what a recompute could not do is told once.
+        var prototypes = new PrototypeRuntime(loop, runtime);
+        prototypes.Noted += text => Console.WriteLine($"noted          {text}");
         var packets = new ScenePackets();
         var attached = runtime.AttachAll(loaded.Value.Embers, ResidentId.System);
         if (attached.IsError)
@@ -311,6 +315,8 @@ public static class Program
         Console.WriteLine($"seconds        {watch.Elapsed.TotalMilliseconds:F1} ms");
         Console.WriteLine($"entities       {world.EntityCount}");
         Console.WriteLine($"components     {world.ComponentCount}");
+        var instances = new[] { world.GetEntity(world.Root) }.Concat(world.Descendants(world.Root)).OfType<Entity>().Count(entity => Prototypes.IsInstance(world, entity.Id));
+        Console.WriteLine($"instances      {instances}");
         Console.WriteLine($"chronicle      {world.Chronicle.LastSequence} events");
         if (options.Pull)
         {

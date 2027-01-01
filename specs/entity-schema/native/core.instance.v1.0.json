@@ -1,0 +1,11 @@
+{
+  "name": "core.instance",
+  "major": 1,
+  "minor": 0,
+  "description": "An instance of a Prototype: an entity whose children are a body materialised from it and edited through overrides, each a core.override on this component's entity. A tracking instance follows the Prototype as it changes; a pinned one stays on the snapshot it keeps.",
+  "fields": [
+    { "id": 1, "name": "prototype", "type": "ref(entity)", "replication": "lww", "relation": { "kind": "link", "cardinality": "one", "onRemoved": "clear" }, "hint": "The Prototype's entity." },
+    { "id": 2, "name": "tracking", "type": "bool", "default": true, "hint": "True to follow the Prototype as it changes. False to stay on the snapshot." },
+    { "id": 3, "name": "snapshot", "type": "string", "default": "", "hint": "The body a pinned instance stays on, as text. Empty while tracking." }
+  ]
+}

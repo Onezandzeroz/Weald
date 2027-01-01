@@ -1,0 +1,14 @@
+{
+  "name": "core.override",
+  "major": 1,
+  "minor": 0,
+  "description": "One edit an instance makes to its Prototype's body: fields set on one element, a removal, a move or an addition, by path. An override is a component like any other, so it is chronicled, replicated, inspected and undone like any other, and the instance's component list is the order they apply in.",
+  "fields": [
+    { "id": 1, "name": "op", "type": "enum(core.overrideOp)", "default": "set", "hint": "set, remove, move or add." },
+    { "id": 2, "name": "path", "type": "string", "hint": "The element of the body the edit is about, as Frame/Shelf. A name shared by siblings is told apart as Shelf#1a2b3c, with six characters of its source. The body's root is the empty path." },
+    { "id": 3, "name": "fields", "type": "map(string, raw)", "default": {}, "hint": "What a set writes on that element: each field by name with its tagged value. An entity's field is named as it is; a component's by its schema's short name and the field, as toggle.isOn." },
+    { "id": 4, "name": "parent", "type": "string", "default": "", "hint": "For a move, the path of the new parent; for an add, the socket or path it is added under." },
+    { "id": 5, "name": "index", "type": "int", "default": -1, "hint": "Where among the parent's children. Negative is the end." },
+    { "id": 6, "name": "prototype", "type": "ref(entity)", "relation": { "kind": "link", "cardinality": "one", "onRemoved": "clear" }, "hint": "For an add, the Prototype placed there." }
+  ]
+}
