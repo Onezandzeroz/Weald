@@ -212,7 +212,8 @@ buffer it keeps, and the feed writes them from one it keeps too. A headless run 
 frames at 50 avatars, 2,750 poses each, spends 1.1 ms on the contract a frame (build 0.16, encode
 0.27, decode 0.31, apply 0.34 ms), allocates 0.8 KB a frame, which is the engine's own, and
 collects nothing. The contract's cost per avatar above, 39 to 56 µs, was taken on the old path and
-will be re-measured on the new with the matrix below.
+will be re-measured on the new when the matrix runs on the machine at its clock; the matrix of
+2027-01-01, below, ran on a capped processor.
 
 **The frame budget rule has a first form.** `hearth lint <world>` prices a scene's render packet
 with what this spike measured: the room's fixed 2.5 ms at 9 million pixels, a triangle in a pass
@@ -227,11 +228,33 @@ update, and its numbers are this laptop's.
 and physics steps for the frame before and the wall clock each frame began at, and
 `stall_timeline.py` prints every frame over a threshold with where its time went: the contract's
 work, the engine's two steps, the GPU's render, or outside the engine's frame, in the wait for the
-compositor, the driver or the system. A headless run places its one slow frame, the second, outside
-the engine's frame, as a start-up frame should be. The runs that will place the 80 to 125 ms stall
-at 50 avatars are **not yet taken**: they need the desktop matrix on a quiet, cool machine, which
-is the operator's to give, and the result is recorded here when they are. Until then the stall is
-bounded only by what the frame log already showed: not the contract's work, and not a collection.
+compositor, the driver or the system. The script reads a run's summary and looks only at its measured
+window, where the start-up and the early screenshot are behind it.
+
+A first matrix under version 1.4 was recorded on 2027-01-01 and is kept under
+`2027-01-01-desktop-802mhz/`. **It is a diagnostic, not the protocol's matrix.** The laptop was
+plugged in with its battery at 14 percent and taking no charge, and its firmware held the processor
+at 802 MHz, a flat line from the first second of the warm-up to the last, where the gate's runs
+measured 2,603 MHz. The power scheme was the same "Turbo" with the processor at its full state, so
+the cap was not Windows's. What a third of the clock does to this scene:
+
+| Avatars | Interval p50 | Interval p99, worst of three | GPU p99 | Contract a frame | Clock |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 2.66 ms | 20.80 ms | 3.92 ms | 0.01 ms | 802 MHz |
+| 10 | 4.35 ms | 10.46 ms | 4.95 ms | 1.0 ms | 802 MHz |
+| 20 | 6.07 ms | 9.71 ms | 5.39 ms | 1.9 ms | 802 MHz |
+| 50 | 11.83 ms | 19.46 ms | 4.74 ms | 4.9 ms | 802 MHz |
+
+On that machine the frame is the processor's. At 50 avatars the engine's own process step, which
+holds its skeleton update, takes 14 to 19 ms a frame against 4.9 ms for the contract, and the GPU's
+median is 3.5 ms where the gate's runs measured 5.6 to 6.2. No stall of the gate's size appeared:
+the longest frame in any measured window was 25 ms. Fifty-four measured frames across the twelve
+runs went over 20 ms. Forty-nine of them are in one run on an empty scene whose process step ran
+at 16.7 ms for the whole window against 4 ms in its two siblings, which is what another process
+holding a capped processor looks like; the other five, at 10, 20 and 50 avatars, put 83 to 96
+percent of their excess time outside the engine's frame, in the wait between frames. That is the direction the timeline points,
+and it is not yet an answer. The gate's 80 to 125 ms stall is placed only by a matrix on the
+machine at its clock, and that waits on a charger that charges.
 
 ## Where the tail comes from
 

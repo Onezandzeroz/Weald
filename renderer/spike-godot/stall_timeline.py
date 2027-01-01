@@ -13,8 +13,10 @@ beside those over the slow ones, and where the slow frames' time went on the who
 import argparse
 import csv
 import gzip
+import json
 import statistics
 import sys
+from pathlib import Path
 
 
 def open_log(path):
@@ -41,6 +43,7 @@ def main():
     parser.add_argument("log")
     parser.add_argument("--over-ms", type=float, default=50.0, help="a frame slower than this is a stall (default 50)")
     parser.add_argument("--limit", type=int, default=40, help="how many stall lines to print")
+    parser.add_argument("--from-frame", type=int, default=0, help="the first measured frame, when the run's summary is not beside the log")
     args = parser.parse_args()
 
     with open_log(args.log) as handle:
@@ -50,20 +53,31 @@ def main():
         print("this log predates the timeline columns (process_ms, physics_ms, unix_ms)")
         return 2
 
-    all_frames = [phases(row) for row in rows]
-    # The first measured frame is where the run's own percentiles start; before it is warm-up, and a warm-up frame may be slow by design.
+    # The measured window starts where the run's summary says the warm-up ended: before it, start-up and the
+    # early screenshot make frames slow by design. A log without its summary is read whole, or from --from-frame.
+    first = args.from_frame
+    summary = Path(args.log)
+    for suffix in (".csv.gz", ".csv"):
+        if summary.name.endswith(suffix):
+            summary = summary.with_name(summary.name[: -len(suffix)] + ".json")
+            break
+    if args.from_frame == 0 and summary.exists():
+        with open(summary, encoding="utf-8") as handle:
+            first = json.load(handle).get("frames_before_measurement", 0)
+
+    all_frames = [phases(row) for row in rows[first:]]
     slow = [(i, p) for i, p in enumerate(all_frames) if p["interval"] > args.over_ms]
-    print(f"{len(rows)} frames, {len(slow)} over {args.over_ms:g} ms")
+    print(f"{len(rows)} frames, {len(rows) - first} measured from frame {first + 1}, {len(slow)} measured frames over {args.over_ms:g} ms")
     print(f"{'frame':>6} {'interval':>9} {'contract':>9} {'process':>8} {'physics':>8} {'gpu':>7} {'outside':>8}  gen0 gen1  unix")
     for i, p in slow[: args.limit]:
-        unix = rows[i].get("unix_ms", "")
-        print(f"{i + 1:>6} {p['interval']:>9.2f} {p['contract']:>9.2f} {p['process']:>8.2f} {p['physics']:>8.2f} {p['gpu']:>7.2f} {outside(p):>8.2f}  {rows[i]['gen0']:>4} {rows[i]['gen1']:>4}  {unix}")
+        row = rows[first + i]
+        print(f"{first + i + 1:>6} {p['interval']:>9.2f} {p['contract']:>9.2f} {p['process']:>8.2f} {p['physics']:>8.2f} {p['gpu']:>7.2f} {outside(p):>8.2f}  {row['gen0']:>4} {row['gen1']:>4}  {row['unix_ms']}")
 
     def med(key, items):
         return statistics.median(items[key] for _, items in items) if items else 0.0
 
     print()
-    print(f"{'phase':<10} {'all frames':>11} {'slow frames':>12}")
+    print(f"{'phase':<10} {'measured':>11} {'slow frames':>12}")
     for key in ("interval", "contract", "process", "physics", "gpu"):
         print(f"{key:<10} {med(key, list(enumerate(all_frames))):>11.3f} {med(key, slow):>12.3f}")
     print(f"{'outside':<10} {statistics.median(outside(p) for p in all_frames):>11.3f} {statistics.median(outside(p) for _, p in slow) if slow else 0.0:>12.3f}")

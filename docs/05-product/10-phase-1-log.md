@@ -53,14 +53,15 @@ yet taken.
   the gate's logs show the old path at 860 KB a frame and about 400 gen0 collections per 4,000
   frames. Verified by the presentation tests, which measure a window of frames at zero bytes.
 - **The frame budget rule** has its first form in `hearth lint`, calibrated on the recorded frame.
-- **The stall's timeline** is in the frame log, with `stall_timeline.py` to read it. The stall
-  itself waits on the runs.
+- **The stall's timeline** is in the frame log, with `stall_timeline.py` to read it. A first matrix
+  ran on a processor capped at 802 MHz and is kept as a diagnostic: it places the slow frames it
+  has outside the engine's frame, and the stall itself waits on the matrix at the machine's clock.
 
 ## Carried in from Phase 0
 
 | Item | Status | What exists | Verified by |
 |---|---|---|---|
-| The frame stall at 50 avatars | **in progress** | The frame log carries the engine's process and physics steps and the wall clock, and `stall_timeline.py` places every slow frame in a timeline. The runs that will place the stall need the desktop matrix on a quiet, cool machine, and are not yet taken. | [Renderer spike results](09-renderer-spike-results.md), *Phase 1, slice 2*. |
+| The frame stall at 50 avatars | **in progress** | The frame log carries the engine's process and physics steps and the wall clock, and `stall_timeline.py` places every slow frame in a timeline. A first matrix ran on 2027-01-01 with the processor capped at 802 MHz: no stall of the gate's size, and the slow frames there mostly outside the engine's frame. The matrix at the machine's clock is not yet taken. | [Renderer spike results](09-renderer-spike-results.md), *Phase 1, slice 2*. |
 | A frame budget rule | **done**, first form | `hearth lint <world>` prices a scene with the spike's numbers against three quarters of the frame; a mesh without a cost is named. Calibrated on the recorded 50-avatar frame within five percent. Lights, transparency, particles and the engine's skeleton update are the next terms. | The kernel tests, including the calibration. |
 | The Unity comparison | **held** | Against real avatars, once Unity is installed and the kernel can run out of process. | |
 
@@ -160,9 +161,10 @@ be changed while the grammar is a draft.
 - The one subjective pass with the headset worn, and the redundant per-user copy of the .NET SDK.
 - A handler whose sibling appears after its Ember attached stays dormant until the Ember attaches
   again. An unhandled error reaches the chronicle and the status, not yet its owner's feed.
-- Slice 2's timing runs: the desktop matrix at 50 avatars on a quiet, cool machine, to place the
-  stall and to re-measure the contract's cost per avatar on the poses-only path. The machine is
-  yours to say when.
+- Slice 2's timing runs: the desktop matrix at the machine's clock, to place the stall and to
+  re-measure the contract's cost per avatar on the poses-only path. On 2027-01-01 the laptop was
+  plugged in with its battery at 14 percent and taking no charge, and its firmware capped the
+  processor at 802 MHz; the matrix taken then is a diagnostic. The charger is yours to check.
 - Incremental ordering of the reactive graph: an attach costs 2.5 ms because the graph derives its
   evaluation order again over every attached node. Work for slice 3.
 
