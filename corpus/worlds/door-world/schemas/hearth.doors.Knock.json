@@ -1,0 +1,10 @@
+{
+  "name": "hearth.doors.Knock",
+  "major": 1,
+  "minor": 0,
+  "description": "A knock on a door: the thing a resident or an agent strikes to be let in. The Door Ember of the same pack handles its pressed event.",
+  "fields": [],
+  "events": [
+    { "id": 1, "name": "pressed", "params": { "who": "ref(resident)" } }
+  ]
+}

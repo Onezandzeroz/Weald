@@ -50,12 +50,20 @@ failure is reproducible.
 
 ```sh
 dotnet run --project host/Hearth.Host -- host run corpus/worlds/first-light --ticks 600
+dotnet run --project host/Hearth.Host -- host run corpus/worlds/door-world --ticks 120 --fire "Knock.pressed(alice)"
 ```
 
 This loads the first corpus fixture, advances the simulation 600 ticks (ten seconds at 60 Hz), and
 prints the tick count, the chronicle length, the packet the renderer would receive, and the
 content hash. The hash must equal the one in `corpus/worlds/first-light/world.sha256`; the
 `hearth hash` command prints it for any record.
+
+The second line runs a world that carries its own behaviour. A world folder holds
+`world.body.json`, the Kindling it runs under `kindling/`, the native schemas it needs under
+`schemas/`, and its frozen hash. The host compiles the Kindling, attaches each Ember to the entity
+that carries its component, and runs it on the values the body saved. `--fire` raises a sibling
+component's event after the first tick, as a resident's knock would; the Door's leaf then eases to
+95 degrees in 36 ticks and writes nothing more.
 
 ## Compile and test Kindling
 

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Hearth.Kernel;
 using Hearth.Kernel.Chronicles;
+using Hearth.Kernel.Embers;
 using Hearth.Kernel.Ids;
 using Hearth.Kernel.Model;
 using Hearth.Kernel.Persistence;
@@ -66,7 +67,7 @@ public static class Program
             hearth kindling print <file>            Parse a Kindling file and print it canonically
             hearth kindling test <file>            Run the Ember's tests headlessly
             hearth kindling schema-pack             The catalogue of types, built-ins and schemas that Forge reads
-            hearth host run <record> [--ticks N] [--realtime] [--listen host:port] [--agent NAME] [--chronicle]
+            hearth host run <world> [--ticks N] [--fire Component.event(fixture)] [--realtime] [--listen host:port] [--agent NAME] [--chronicle]
 
             """);
     }
@@ -130,7 +131,7 @@ public static class Program
     {
         if (args.Length < 3 || args[1] != "run")
         {
-            return Fail("usage: hearth host run <record> [--ticks N] [--realtime] [--listen host:port] [--agent NAME] [--chronicle]");
+            return Fail("usage: hearth host run <world> [--ticks N] [--fire Component.event(fixture)] [--realtime] [--listen host:port] [--agent NAME] [--chronicle]");
         }
 
         var parsed = HostOptions.Parse(args[3..]);
@@ -141,16 +142,22 @@ public static class Program
 
         var options = parsed.Value;
 
-        var loaded = LoadWorld(args[2]);
+        var loaded = WorldFolder.Load(args[2]);
         if (loaded.IsError)
         {
             return Fail(loaded.Error!.ToString());
         }
 
-        var world = loaded.Value;
+        var world = loaded.Value.World;
         var graph = new ReactiveGraph();
         graph.Bind(world);
         var loop = new TickLoop(world, graph);
+        var runtime = new EmberRuntime(loop);
+        var attached = runtime.AttachAll(loaded.Value.Embers, ResidentId.System);
+        if (attached.IsError)
+        {
+            return Fail(attached.Error!.ToString());
+        }
 
         foreach (var name in options.Agents)
         {
@@ -168,6 +175,20 @@ public static class Program
 
         var watch = Stopwatch.StartNew();
         var ticks = (int)(options.Ticks ?? 600);
+        if (options.Fire is { } call)
+        {
+            // The world settles on its first tick; the event lands on the next, as a resident's press would.
+            loop.Step();
+            var fired = runtime.Fire(call, name => Fixture(world, name));
+            if (fired.IsError)
+            {
+                return Fail(fired.Error!.ToString());
+            }
+
+            Console.WriteLine($"fired          {call} at tick {world.Tick}: {fired.Value} handler(s) queued");
+            ticks = Math.Max(0, ticks - 1);
+        }
+
         if (options.Realtime)
         {
             loop.RunRealtime(() => loop.World.Tick >= (ulong)ticks);
@@ -243,22 +264,17 @@ public static class Program
         return 0;
     }
 
-    private static Result<World> LoadWorld(string path)
+    /// <summary>A fixture a fired event names becomes a resident of the world, a visitor, as a test's fixture does.</summary>
+    private static Resident Fixture(World world, string name)
     {
-        if (Directory.Exists(path))
+        var resident = Resident.Human(char.ToUpperInvariant(name[0]) + name[1..], Role.Visitor);
+        var joined = world.Join(resident);
+        if (joined.IsError)
         {
-            path = Path.Combine(path, "world.body.json");
+            throw new InvalidOperationException(joined.Error.ToString());
         }
 
-        var text = File.ReadAllText(path);
-        var record = Record.Parse(text);
-        if (record.IsOk)
-        {
-            return record.Value.LoadWorld();
-        }
-
-        // Not a record: a bare world body is accepted too, as the corpus fixtures are.
-        return WorldJson.Parse(text);
+        return resident;
     }
 
     private static int Print(string line)
@@ -275,7 +291,7 @@ public static class Program
 }
 
 /// <summary>What `hearth host run` was asked to do.</summary>
-public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool Chronicle, IReadOnlyList<string> Agents)
+public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool Chronicle, IReadOnlyList<string> Agents, string? Fire)
 {
     public static Result<HostOptions> Parse(string[] args)
     {
@@ -284,6 +300,7 @@ public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool
         string? listen = null;
         var chronicle = false;
         var agents = new List<string>();
+        string? fire = null;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -303,11 +320,14 @@ public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool
                 case "--agent" when i + 1 < args.Length:
                     agents.Add(args[++i]);
                     break;
+                case "--fire" when i + 1 < args.Length:
+                    fire = args[++i];
+                    break;
                 default:
                     return Result<HostOptions>.Fail(new Hearth.Kernel.Errors.HearthError(Hearth.Kernel.Errors.ErrorCode.ValidationFailed, $"Unknown or incomplete option \"{args[i]}\".", "args"));
             }
         }
 
-        return new HostOptions(ticks, realtime, listen, chronicle, agents);
+        return new HostOptions(ticks, realtime, listen, chronicle, agents, fire);
     }
 }

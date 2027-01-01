@@ -1,0 +1,40 @@
+pack hearth.doors
+
+ember Door {
+  needs [audio.play]
+
+  param openAngle: Angle = 95 deg
+  param openTime: Duration = 0.6 s
+
+  input locked: Bool = false
+  input opener: Resident = none
+
+  output isOpen: Bool = open
+
+  event onOpened(who: Resident)
+  event onClosed
+
+  state open: Bool (sync: owner)
+  state lastUser: Resident (sync: owner)
+
+  signal t: Float = smooth(open ? 1 : 0, openTime)
+  signal angle: Angle = t * openAngle
+
+  drive Leaf.rotation := angle
+
+  on Knock.pressed(who) ->
+    if locked then status := "locked"
+    else if opener == none or opener == who then toggle(who)
+  on Proximity.residentLeft(who) when open and lastUser == who ->
+    close()
+
+  fun toggle(who) { if open { close() } else { openFor(who) } }
+  fun openFor(who) { open := true; lastUser := who; onOpened(who) }
+  fun close() { open := false; onClosed() }
+
+  test "opens for anyone when unlocked" {
+    given locked = false, opener = none
+    when  Knock.pressed(alice)
+    expect open == true, onOpened(alice)
+  }
+}

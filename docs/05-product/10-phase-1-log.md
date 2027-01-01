@@ -1,0 +1,158 @@
+---
+title: "Phase 1 log"
+volume: product
+status: draft
+version: "0.1"
+updated: 2027-01-01
+---
+
+# Phase 1 log
+
+One row per Phase 1 work item, for what the [renderer gate](09-renderer-spike-results.md) carried
+into the phase, and for every [parity matrix](../07-appendix/05-resonite-feature-parity.md) row
+that lands here, with what exists, what is verified, and what is next. Opened on 2027-01-01, when
+slice 1 of the twelve, "the language runs", was committed. The [Phase 0 log](06-phase-0-log.md)
+says what stood before. The repository is the evidence: every "verified" below names a test or a
+command a reader can run.
+
+The phase runs as twelve slices in dependency order, each green and committed before the next
+starts: the language; the spike's carried items; the entity model completed; persistence; sessions;
+Threshold v1; the desktop client and Studio; the gateway and Forge; the reference residents; Chisel;
+the libraries; gate G2. A slice is detailed when it starts, and a decision is brought to you only
+where it is yours.
+
+Status words mean: **done** (the output exists and is verified), **partial** (some of the output
+exists; the rest is named), **in progress** (the slice is under way), **not started**, **held**
+(waiting on something named), **deferred** (put off by decision).
+
+## The twelve rows
+
+| Work | Status | What exists | Verified by |
+|---|---|---|---|
+| Entity model | **partial** | The Phase 0 entity tree, components, relations with the three on-removed rules, layers with drafts and promotion, the one front door, the chronicle with replay, canonical form and the content hash. An Ember's compiled schema registers like any component, with field ids stable across reordering. Not yet: Prototypes, overrides, sockets and variants; modules by hash; schemas from source generators; an incremental hash. | 196 kernel tests, among them the architecture rules checked against compiled metadata. Slice 3 is next after slice 2. |
+| Behaviour | **in progress**, slice 1 done | Kindling grammar version 1, a draft until G2: expressions with units and checked arithmetic, statements, handlers with guards, functions, tests, `provide` and `use`, collections. The checker, the compiler to bytecode, the VM with fuel, `try`/`recover` and virtual time, and the runtime that binds Embers to the reactive graph and the handler queue. The commands `hearth kindling check`, `print`, `test` and `schema-pack`. Not yet: the language server, the linter, collapse and inline, the per-tick arena, and the `why` query of debug mode. | The vectors `door`, `context` and `collections` pass their own tests through the CLI. A fuel exhaustion, a denied need and a division by zero each land as typed errors on the status and in the chronicle. The same seed and ticks give the same replay. |
+| Persistence | **partial** | Phase 0's records, stores, canonical form and hash, and the first corpus fixture. A world folder now carries the Kindling it runs and the native schemas it needs, and its Embers adopt the components the body saved. Not yet: the package format v1, a content-addressed store, migration chains, a gate that loads the corpus in CI. | The corpus gate: `first-light` and `door-world` load and hash to their frozen hashes. |
+| Sessions | **not started** | Phase 0's replication v0 over a loopback. Slice 5 carries content, stream and intent, leases and a TCP transport. | 8 replication tests. |
+| Threshold | **not started** | Phase 0's v0: NDJSON JSON-RPC over localhost TCP, seven tools, the Python client. Slice 6 brings v1, WebSocket, keys and tokens, the MCP server and perception gating. It cannot emit an event yet, which is why the host has `--fire`. | `sdks/python/smoke_threshold.py`, 34 checks. |
+| Consent and disclosure | **not started** | The design: consent flags, perception gating at the source, the badge. With slices 6 and 7. | |
+| Forge v0 | **not started** | The design, and `hearth kindling schema-pack`, the catalogue a model reads before it writes Kindling. Slice 8, with the inference gateway and its local adapters. | |
+| Reference residents | **not started** | The design. Slice 9. | |
+| Chisel | **not started** | The Phase 0 spike: the engine driven as a CLI and over MCP, timed. The binding from .NET needs the Rust crate and a toolchain, by your decision. Slice 10. | [Chisel spike results](07-chisel-spike-results.md). |
+| Murmur | **deferred** | An interface with a stub, by your decision of 2026-12-29. | |
+| Context values and collections | **done**, within a layer | A context value is a field of the entity, given by `provide`, read by `use` as one graph edge, with `context.missing` a typed dormant dependency and a closed scope hiding what is above it. Four collections with declared merge rules (per item, per key, per minted id, whole) and declared budgets. The wire merge comes with replication v1. | `context.kindling` and `collections.kindling` pass. A body's add to a list lands beside another writer's add in the same tick; a write over the budget is `BudgetExceeded` on the status before anything is written. |
+| Standard and native libraries | **not started** | The design, with the coverage table to be generated against the Resonite lists. Slice 11. | |
+
+## Carried in from Phase 0
+
+| Item | Status | What exists | Verified by |
+|---|---|---|---|
+| The frame stall at 50 avatars | **not started** | The frame log of the spike, which does not time the engine, the runtime or the driver. Slice 2 attributes or bounds it with a timeline of the engine's frame. | [Renderer spike results](09-renderer-spike-results.md). |
+| A frame budget rule | **not started** | Slice 2: a rule that leaves a full room a quarter of the frame to spare, and a first lint of a scene. | |
+| The Unity comparison | **held** | Against real avatars, once Unity is installed and the kernel can run out of process. | |
+
+## The Phase 1 parity rows
+
+Six rows of the [matrix](../07-appendix/05-resonite-feature-parity.md) land here, all core.
+
+| Resonite feature | Status | What exists | What is next |
+|---|---|---|---|
+| Making modular content | **not started** | | Slice 3: modules imported by hash. |
+| Node library | **in progress** | The built-ins of version 1: arithmetic and rounding, `smooth`, `previous`, `delay`, `sample`, `now`, `vec`, `color`, `log`, and thirteen over collections: `count`, `contains`, `pick`, `getKey`, `setKey`, `removeKey`, `indexOf`, `add`, `insertAt`, `setAt`, `removeAt`, `remove`, `clear`. | The rest with the Kindling standard library, slice 11, with the coverage table. |
+| Component categories | **not started** | `core.mesh`, `core.light`, `core.audioSource`, `core.grabbable`, `core.toggle` and the entity schema from Phase 0. | The native component families of Phase 1, slice 11. |
+| Value types | **in progress** | The schema's field types, `Angle`, `Duration` and `Time` over `Float`, `Resident`, and four collections: `List`, `Array`, `Dictionary`, `Bag`. | The remaining Resonite value types as the libraries need them. |
+| Dynamic variables | **done**, in this build | Context values replace name lookups: typed, late-bound, a typed error when missing, a closed scope to hide a scope's values. | A stable id per name, the three scopes as more than a name's first segment, reparenting. |
+| Collections | **done**, within a layer | Merge rules and budgets as above; a bag mints an id per item so duplicates stay distinct; `pick` replaces the multiplexers. | Across the wire with replication v1; `isReadOnly`, `unpackPair`, `splitString`, `joinString` and integer keys; a per-tick arena; a compact chronicle entry for an item change. |
+
+## Slice 1: the language runs
+
+Committed on `main` in five milestones, each green when it landed: `a1ba94d` and `b7b9cfd`
+(expressions, types with units, signals and drives), `556a8fb` (statements, handlers, functions,
+the VM and tests), `2fd8008` (context values), `30d31cd` (collections), and the Door's world.
+
+**What was built.** Kindling gained a lexer and parsers for expressions and statements with spans,
+and its printer prints bodies verbatim, so every Phase 0 vector reproduces byte for byte. The type
+catalogue is the schema's field types plus `Angle`, `Duration`, `Time` and `Resident`, and
+arithmetic on unit types is checked at compile time: `Float * Angle` is an `Angle` and `Angle *
+Angle` is an error naming both spans. A new `Embers` folder holds the checker, the compiler and
+the runtime; a new `Vm` is the typed stack machine, with fuel of 10,000 per Ember per tick, `try`
+and `recover`, no native handles, and virtual time with a seed per Ember so a run replays. Signals
+are nodes in the reactive graph, memoized, with `previous`, `delay`, `sample` and `smooth` as the
+only delay edges; a cycle through none of them is `CycleDetected`. Handlers go through the handler
+queue and their writes land through the front door at the next intake. Context values and
+collections came in milestones 3a and 3b, and the [Kindling spec](../../specs/kindling/README.md)
+records the grammar, the rules and what each built-in does.
+
+**The verification the plan asked for.**
+
+| Check | Result |
+|---|---|
+| `dotnet test Hearth.slnx` | 247 tests pass: kernel 196, Kindling 19, host 20, replication 8, presentation 4. Each signal computes once per change; an idle Ember evaluates nothing; the same seed and ticks give the same replay. |
+| `py -3.10 -I sdks/python/smoke_threshold.py` | 34 checks pass. |
+| `hearth kindling test specs/kindling/vectors/door.kindling` | The Door's own test passes. |
+| `hearth host run corpus/worlds/door-world --ticks 120 --fire Knock.pressed(alice)` | The leaf turns to 95 degrees in 36 ticks after the knock and the chronicle is still from then to tick 120. The plan wrote the command without `--fire`: the Door opens only on a knock, and nothing else could knock, so the host gained the option. |
+| `tools/benchmarks` | The Door rows: a cold compile of 542 us, an attach of 2.5 ms, a tick with 2,400 idle Doors attached at the cost of a tick with none, 8.0 us for a tick with a handler run, and 219 us for the Door's own test. [Results](../../tools/benchmarks/RESULTS.md). |
+| `check_docs` and the product PDF | Clean, and rebuilt. |
+
+## Design calls taken in slice 1
+
+Each is recorded where it lives, in the [Kindling spec](../../specs/kindling/README.md) or the
+[behaviour design](../03-architecture/03-behaviour-system.md). None was yours to decide; each can
+be changed while the grammar is a draft.
+
+- A local is declared with `var`. There are no implicit locals, so a typo cannot create one.
+- `status` is an implicit writable `String` on every Ember. An unhandled error lands on it and in
+  the chronicle once for each distinct message.
+- A need is an engine call, met unless the world withholds it, or a catalogue scope, met when the
+  resident attaching the Ember holds it.
+- Ports are lowerCamelCase, so the Door's knock is `Knock.pressed`.
+- A signal, an output, a drive, a default or a guard calls only a function that writes and emits
+  nothing.
+- A handler's writes land at the next intake, and handlers within one tick read each other's writes.
+- Nothing runs on a value that is not there: a chunk reading an unbound use, or a signal whose last
+  evaluation failed, fails with the cause.
+- A `use` is typed by the place it is written; a default that reads one is evaluated once, when the
+  Ember attaches.
+- An array merges as a whole, a list per item, a dictionary per key and a bag per minted id; a
+  collection with no declared budget takes 1,024 items and 65,536 bytes; a bag has no literal.
+- A world folder holds `world.body.json`, `kindling/`, `schemas/` and `world.sha256`, and an Ember
+  adopts the component the world saved rather than adding one of its own.
+
+## Bugs the tests and the runs found
+
+- **A loaded world's Ember added a second component.** The first run of the Door's world reported
+  three components where the body held two: attaching an Ember always added a component with the
+  declared defaults, beside the one the world had saved, and the Ember would have run on the new
+  one with the saved parameters ignored. An Ember now adopts the component it is attached to.
+- **A drive's first evaluation lost its base.** A write to a collection was posted as the difference
+  from the node's previous value, and on the first evaluation there was none, so an add would have
+  gone as a whole write and replaced a concurrent writer's item. Found while writing the test for
+  it, before it was committed. The difference is now taken against the field's value in the world
+  as it stands.
+- **A `provide` never landed.** The nodes that post a provided value were never built, and a test
+  that read one from an Ember below found nothing.
+- **A missing use reported nothing, and a stale mismatch stayed.** The first settle pass after
+  attach did not put an unbound use on the dormant list, and a type-mismatch error stayed there
+  after the provider gave the right type.
+- **An item change on a never-written field.** Planning it from a field with no value failed; it
+  now starts from the empty collection of the field's type.
+- **A benchmark that could not end.** A first context benchmark added 48,000 entities under one
+  root and ran 20,000 iterations of a 2.5 ms tick. It was killed, and the benchmark now adds and
+  removes pairs with an iteration count that matches the cost.
+
+## What is open
+
+- The ten-developer study: the SDK, the test world and a timing script are prepared near the
+  phase's end; you arrange the people.
+- The one subjective pass with the headset worn, and the redundant per-user copy of the .NET SDK.
+- A handler whose sibling appears after its Ember attached stays dormant until the Ember attaches
+  again. An unhandled error reaches the chronicle and the status, not yet its owner's feed.
+- Incremental ordering of the reactive graph: an attach costs 2.5 ms because the graph derives its
+  evaluation order again over every attached node. Work for slice 3.
+
+## Where to read next
+
+- [Phase 0 log](06-phase-0-log.md) for what stood before this phase.
+- [Roadmap and staffing](02-roadmap-and-staffing.md) for the twelve rows and gate G2.
+- [The Kindling spec](../../specs/kindling/README.md) for the grammar and its rules.
+- [Values, bridges and extensions](../03-architecture/12-values-bridges-and-extensions.md) for
+  context values and collections as built.

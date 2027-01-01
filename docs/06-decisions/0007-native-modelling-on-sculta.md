@@ -2,13 +2,13 @@
 title: "ADR 0007: native modelling on Sculta"
 volume: decisions
 status: proposed
-version: "0.1"
-updated: 2026-12-29
+version: "0.2"
+updated: 2027-01-01
 ---
 
 # ADR 0007: native modelling on Sculta
 
-**Status.** Proposed. Confirmed at gate G1 together with the renderer decision, after the Chisel spike.
+**Status.** Proposed. It was to be confirmed at gate G1 together with the renderer decision, after the Chisel spike. G1 closed on 2026-12-31 without the binding the roadmap's row asks for, the C ABI bound from .NET at a pinned commit, which needs the Rust crate and a toolchain not yet approved. The record stays proposed until Phase 1's Chisel slice (slice 10) verifies that binding; see the [Phase 1 log](../05-product/10-phase-1-log.md).
 
 ## Context
 

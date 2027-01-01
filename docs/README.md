@@ -8,7 +8,7 @@ updated: 2026-12-29
 
 # Hearth planning documents
 
-**Hearth** is the working codename for a social VR platform where humans and AI agents are both residents. This folder holds the research behind it and the plan to build it. Everything here is a draft for review. The platform code has started: the repository root holds the kernel, the specifications and the tests, and [the Phase 0 log](05-product/06-phase-0-log.md) says exactly what exists.
+**Hearth** is the working codename for a social VR platform where humans and AI agents are both residents. This folder holds the research behind it and the plan to build it. Everything here is a draft for review. The platform code has started: the repository root holds the kernel, the specifications and the tests, and [the Phase 0 log](05-product/06-phase-0-log.md) and [the Phase 1 log](05-product/10-phase-1-log.md) say exactly what exists.
 
 Start with the [executive brief](00-executive/01-executive-brief.md). It tells the whole story in about fifteen minutes and links to everything else.
 
@@ -97,6 +97,7 @@ Start with the [executive brief](00-executive/01-executive-brief.md). It tells t
 | [Phase 0 benchmarks](05-product/05-phase-0-benchmarks.md) | What the kernel costs on one machine: idle tick, signal evaluation, packet build, canonical hash, the front door. Evaluation counts verified by the kernel itself |
 | [Phase 0 log](05-product/06-phase-0-log.md) | Every Phase 0 row with its status, what verifies it, what blocks it and on what; the bugs the tests found; decisions taken |
 | [Chisel spike results](05-product/07-chisel-spike-results.md) | The modelling engine driven from a worker process, SHA-256 verified first, timed on this machine |
+| [Phase 1 log](05-product/10-phase-1-log.md) | Every Phase 1 row, the carried items and the Phase 1 parity rows with their status; what slice 1 built and verified; the design calls taken; the bugs found |
 | [Renderer spike: measurement protocol](05-product/08-renderer-spike-protocol.md) | The scene, the definitions, the procedure and the pass rule for gate G1, fixed before any run was recorded |
 | [Renderer spike: results](05-product/09-renderer-spike-results.md) | The gate at the reference setting: at 20 avatars both halves pass with margin; at 50 the worst run misses on both, by two percent on the desktop and by a third of a second on the headset. What a frame costs, where the tail comes from, and the decision taken on 2026-12-31: Godot stays |
 

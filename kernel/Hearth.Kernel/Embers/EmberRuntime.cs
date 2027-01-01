@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Hearth.Kernel.Chronicles;
 using Hearth.Kernel.Errors;
 using Hearth.Kernel.Ids;
@@ -793,7 +794,7 @@ public sealed class EmberInstance : IEmberHost
 /// for. Every write an Ember makes goes through the tick loop's front door, so the chronicle sees
 /// it and permissions apply to it.
 /// </summary>
-public sealed class EmberRuntime
+public sealed partial class EmberRuntime
 {
     public const int DefaultFuel = 10_000;
 
@@ -843,7 +844,83 @@ public sealed class EmberRuntime
     /// catalogue the actor lacks, attaches the Ember dormant: its component is there, the typed error
     /// is on record and in the chronicle, and nothing in it runs until the need is met.
     /// </summary>
-    public Result<EmberInstance> Attach(CompiledEmber program, ElementId entity, ResidentId actor)
+    /// <summary>
+    /// Attaches each Ember to every entity that carries its component, as a loaded world's Embers are
+    /// brought up. An Ember that nothing carries is no error: it waits in its folder for a component.
+    /// The first that would not attach stops the bring-up with its typed error.
+    /// </summary>
+    public Result<IReadOnlyList<EmberInstance>> AttachAll(IReadOnlyList<CompiledEmber> programs, ResidentId actor)
+    {
+        var attached = new List<EmberInstance>();
+        foreach (var entity in new[] { World.GetEntity(World.Root) }.Concat(World.Descendants(World.Root)).OfType<Entity>())
+        {
+            foreach (var component in World.ComponentsOf(entity))
+            {
+                var program = programs.FirstOrDefault(p => p.Schema.Name == component.SchemaName && p.Schema.Major == component.Major);
+                if (program is null)
+                {
+                    continue;
+                }
+
+                var instance = Attach(program, entity.Id, actor, component.Id);
+                if (instance.IsError)
+                {
+                    return Result<IReadOnlyList<EmberInstance>>.Fail(instance.Error!);
+                }
+
+                attached.Add(instance.Value);
+            }
+        }
+
+        return attached;
+    }
+
+    /// <summary>
+    /// Raises a sibling component's event as <c>Knock.pressed(alice)</c> names it: the one component
+    /// whose schema's short name is <c>Knock</c>, its event <c>pressed</c>, and each argument a fixture
+    /// the caller makes a resident of the world. Returns the handlers queued, or a typed error when
+    /// no component, or more than one, carries the name.
+    /// </summary>
+    public Result<int> Fire(string call, Func<string, Resident> fixture)
+    {
+        var match = Call().Match(call.Trim());
+        if (!match.Success)
+        {
+            return Result<int>.Fail(new HearthError(ErrorCode.ValidationFailed, $"\"{call}\" does not name a component's event: write it as Knock.pressed(alice).", "fire")
+                .WithDetail("expected", "Component.event(fixture, ...)").WithDetail("found", call));
+        }
+
+        var shortName = match.Groups["component"].Value;
+        var eventName = match.Groups["event"].Value;
+        var named = new[] { World.GetEntity(World.Root) }.Concat(World.Descendants(World.Root)).OfType<Entity>()
+            .SelectMany(World.ComponentsOf)
+            .Where(component => component.SchemaName[(component.SchemaName.LastIndexOf('.') + 1)..] == shortName)
+            .ToArray();
+        if (named.Length != 1)
+        {
+            return Result<int>.Fail(new HearthError(ErrorCode.NotFound, $"{named.Length} component(s) in this world are called {shortName}, and an event is fired on exactly one.", shortName)
+                .WithDetail("found", named.Length.ToString()).WithDetail("expected", "1"));
+        }
+
+        var arguments = match.Groups["arguments"].Value;
+        var slots = arguments.Length == 0
+            ? []
+            : arguments.Split(',').Select(name => Slot.Of(fixture(name.Trim()).Id.Id)).ToArray();
+        return Raise(named[0].Id, eventName, slots);
+    }
+
+    [GeneratedRegex(@"^(?<component>[A-Z][A-Za-z0-9_]*)\.(?<event>[a-z][A-Za-z0-9_]*)\((?<arguments>[^()]*)\)$")]
+    private static partial Regex Call();
+
+    /// <summary>Attaches an Ember to an entity, adding its component with the declared defaults.</summary>
+    public Result<EmberInstance> Attach(CompiledEmber program, ElementId entity, ResidentId actor) => Attach(program, entity, actor, null);
+
+    /// <summary>
+    /// Attaches an Ember to an entity. With no component named, one is added with the declared
+    /// defaults. With one named, the Ember adopts it: a loaded world's component keeps the values it
+    /// was saved with, and a field it lacks takes its default.
+    /// </summary>
+    public Result<EmberInstance> Attach(CompiledEmber program, ElementId entity, ResidentId actor, ElementId? component)
     {
         var known = World.Schemas.Latest(program.Schema.Name, program.Schema.Major);
         if (known is null)
@@ -891,20 +968,44 @@ public sealed class EmberRuntime
             instance.Frame.Variables[initialiser.Variable.Index] = run.Value;
         }
 
-        var fields = new Dictionary<int, Value>();
-        foreach (var variable in program.Variables.Where(static v => v.Kind != ValueKind.Signal))
+        if (component is { } existing)
         {
-            var slot = instance.Frame.Variables[variable.Index];
-            fields[variable.FieldId] = slot.Kind == SlotKind.None ? TypeCatalog.Zero(variable.Type) : slot.ToValue();
+            var loaded = World.GetComponent(existing);
+            if (loaded is null || loaded.Owner != entity || loaded.SchemaName != program.Schema.Name || loaded.Major != program.Schema.Major)
+            {
+                return Result<EmberInstance>.Fail(new HearthError(ErrorCode.ValidationFailed, $"{existing.ToShortString()} is not a {program.Schema.Name} component on {entity.ToShortString()}.", existing.ToShortString())
+                    .WithDetail("expected", $"{program.Schema.Name} on {entity.ToShortString()}")
+                    .WithDetail("found", loaded is null ? "nothing" : $"{loaded.SchemaName} on {loaded.Owner.ToShortString()}"));
+            }
+
+            foreach (var variable in program.Variables.Where(static v => v.Kind != ValueKind.Signal))
+            {
+                if (loaded.Fields.Get(variable.FieldId) is { } saved)
+                {
+                    instance.Frame.Variables[variable.Index] = Slot.Of(saved);
+                }
+            }
+
+            instance.Component = existing;
+        }
+        else
+        {
+            var fields = new Dictionary<int, Value>();
+            foreach (var variable in program.Variables.Where(static v => v.Kind != ValueKind.Signal))
+            {
+                var slot = instance.Frame.Variables[variable.Index];
+                fields[variable.FieldId] = slot.Kind == SlotKind.None ? TypeCatalog.Zero(variable.Type) : slot.ToValue();
+            }
+
+            var receipt = World.Commit(new AddComponent(entity, program.Schema.Name, program.Schema.Major, fields), actor, LayerId.Session);
+            if (receipt.IsError)
+            {
+                return Result<EmberInstance>.Fail(receipt.Error!);
+            }
+
+            instance.Component = receipt.Value.CreatedComponents[0];
         }
 
-        var receipt = World.Commit(new AddComponent(entity, program.Schema.Name, program.Schema.Major, fields), actor, LayerId.Session);
-        if (receipt.IsError)
-        {
-            return Result<EmberInstance>.Fail(receipt.Error!);
-        }
-
-        instance.Component = receipt.Value.CreatedComponents[0];
         _instances.Add(instance);
 
         var denied = program.Schema.Needs.Where(need => !World.Grants(actor, need))

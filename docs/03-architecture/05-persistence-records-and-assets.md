@@ -92,6 +92,14 @@ mug-pack/
   signatures/        detached signatures over manifest and text
 ```
 
+**As built, 2027-01-01 (Phase 1, slice 1).** A world folder today holds `world.body.json` in the
+canonical format, the Kindling it runs under `kindling/`, the native schemas it needs under
+`schemas/`, and `world.sha256`, the frozen content hash of the body as loaded. The host compiles
+the Kindling and registers its schemas before it reads the body, so a component written as
+`hearth.doors.Door` resolves; each Ember then attaches to the entity that carries its component and
+adopts it, keeping the values the body saved. The manifest, variants, signatures and the
+content-addressed assets come with the package format in Phase 1's persistence slice.
+
 ## The asset pipeline
 
 Every asset is content-addressed by SHA-256: the name on disk, the address on the wire and the integrity check at import, the scheme Neos used for its flat cache of hash-named files ([report 03](../07-appendix/research-reports/03-local-neos-install-study.md), [Verified]).
