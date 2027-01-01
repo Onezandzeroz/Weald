@@ -21,7 +21,13 @@ public static class TypeCatalog
     /// <summary>An error caught by <c>recover (e)</c>. It has a code and a message.</summary>
     public static readonly FieldType Error = new() { Kind = FieldKind.Raw, TargetName = "error" };
 
-    public static readonly IReadOnlyList<string> Names = ["Bool", "Int", "Float", "String", "Color", "Vector", "Quaternion", "Angle", "Duration", "Time", "Resident"];
+    public static readonly IReadOnlyList<string> Names = ["Bool", "Int", "Float", "String", "Color", "Vector", "Quaternion", "Angle", "Duration", "Time", "Resident", "List", "Array", "Dictionary", "Bag"];
+
+    /// <summary>The most items a collection holds when its declaration names no budget.</summary>
+    public const int DefaultMaxElements = 1_024;
+
+    /// <summary>The most bytes a collection takes when its declaration names no budget.</summary>
+    public const long DefaultMaxBytes = 65_536;
 
     public static bool TryParse(string name, out FieldType type)
     {
@@ -40,29 +46,120 @@ public static class TypeCatalog
             "Resident" => FieldType.RefToResident(),
             "Entity" => FieldType.RefToEntity(),
             "Component" => FieldType.RefToComponent(),
-            _ => FieldType.TryParse(name, out var parsed, out _) ? parsed : null!,
+            _ => ParseCollection(name) ?? (FieldType.TryParse(name, out var parsed, out _) ? parsed : null!),
         };
         return type is not null;
     }
 
-    /// <summary>The Kindling name of a type: one of the catalogue's, or the schema's canonical text.</summary>
-    public static string NameOf(FieldType type) => type.Kind == FieldKind.Raw && type.TargetName is "?" or "nothing" or "error" ? type.TargetName : type.ToCanonicalString() switch
+    /// <summary>
+    /// A collection written in Kindling: <c>List(T)</c>, <c>Array(T)</c>, <c>Bag(T)</c> or
+    /// <c>Dictionary(String, V)</c>, each part a Kindling type. Null when the text is not one.
+    /// </summary>
+    private static FieldType? ParseCollection(string text)
     {
-        "bool" => "Bool",
-        "int" => "Int",
-        "float" => "Float",
-        "string" => "String",
-        "color" => "Color",
-        "vector" => "Vector",
-        "quaternion" => "Quaternion",
-        "angle" => "Angle",
-        "duration" => "Duration",
-        "time" => "Time",
-        "ref(resident)" => "Resident",
-        "ref(entity)" => "Entity",
-        "ref(component)" => "Component",
-        var other => other,
-    };
+        var open = text.IndexOf('(');
+        if (open < 0 || !text.EndsWith(')'))
+        {
+            return null;
+        }
+
+        var parts = new List<string>();
+        var depth = 0;
+        var start = open + 1;
+        for (var i = start; i < text.Length - 1; i++)
+        {
+            switch (text[i])
+            {
+                case '(':
+                    depth++;
+                    break;
+                case ')' when depth > 0:
+                    depth--;
+                    break;
+                case ',' when depth == 0:
+                    parts.Add(text[start..i].Trim());
+                    start = i + 1;
+                    break;
+            }
+        }
+
+        parts.Add(text[start..^1].Trim());
+        var inner = new List<FieldType>();
+        foreach (var part in parts)
+        {
+            // Each part is written in Kindling too, so `List(List(Int))` reads as it is written.
+            if (!TryParse(part, out var parsed))
+            {
+                return null;
+            }
+
+            inner.Add(parsed);
+        }
+
+        return (text[..open], inner.Count) switch
+        {
+            ("List", 1) => FieldType.ListOf(inner[0]),
+            ("Array", 1) => FieldType.ArrayOf(inner[0]),
+            ("Bag", 1) => FieldType.BagOf(inner[0]),
+            ("Dictionary", 2) when inner[0] == FieldType.String => FieldType.MapOf(FieldType.String, inner[1]),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// The Kindling name of a type: one of the catalogue's, a collection's parts in Kindling names,
+    /// or the schema's canonical text.
+    /// </summary>
+    public static string NameOf(FieldType type)
+    {
+        if (type.Kind == FieldKind.Raw && type.TargetName is "?" or "nothing" or "error")
+        {
+            return type.TargetName;
+        }
+
+        if (type.Element is { } element && type.Kind is FieldKind.List or FieldKind.Array or FieldKind.Bag or FieldKind.Set)
+        {
+            var kind = type.Kind == FieldKind.List ? "List" : type.Kind == FieldKind.Array ? "Array" : type.Kind == FieldKind.Bag ? "Bag" : "Set";
+            return $"{kind}({NameOf(element)})";
+        }
+
+        if (type.Kind == FieldKind.Map && type.Key is { } key && type.Element is { } item)
+        {
+            return $"Dictionary({NameOf(key)}, {NameOf(item)})";
+        }
+
+        return type.ToCanonicalString() switch
+        {
+            "bool" => "Bool",
+            "int" => "Int",
+            "float" => "Float",
+            "string" => "String",
+            "color" => "Color",
+            "vector" => "Vector",
+            "quaternion" => "Quaternion",
+            "angle" => "Angle",
+            "duration" => "Duration",
+            "time" => "Time",
+            "ref(resident)" => "Resident",
+            "ref(entity)" => "Entity",
+            "ref(component)" => "Component",
+            var other => other,
+        };
+    }
+
+    /// <summary>
+    /// The budget a collection value declares, or the default when it declares none. Null for a
+    /// value that is not a collection.
+    /// </summary>
+    public static (int MaxElements, long MaxBytes)? BudgetOf(FieldType type, Hearth.Kindling.Budget? declared)
+    {
+        if (!type.IsCollection)
+        {
+            return null;
+        }
+
+        return (declared?.MaxElements ?? DefaultMaxElements, declared?.MaxBytes ?? DefaultMaxBytes);
+    }
 
     public static bool IsNumeric(FieldType type) => type.Kind is FieldKind.Int or FieldKind.Float or FieldKind.Angle or FieldKind.Duration or FieldKind.Time;
 
@@ -89,6 +186,11 @@ public static class TypeCatalog
         FieldKind.Time => new TimeValue(0),
         FieldKind.Ref => RefValue.None,
         FieldKind.Enum => new EnumValue(string.Empty),
+        FieldKind.List => ListValue.Empty,
+        FieldKind.Array => ArrayValue.Empty,
+        FieldKind.Map => MapValue.Empty,
+        FieldKind.Bag => BagValue.Empty,
+        FieldKind.Set => SetValue.Empty,
         _ => new RawValue("null"),
     };
 

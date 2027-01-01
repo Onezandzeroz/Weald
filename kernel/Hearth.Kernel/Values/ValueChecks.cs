@@ -1,4 +1,5 @@
 using Hearth.Kernel.Errors;
+using Hearth.Kernel.Schemas;
 
 namespace Hearth.Kernel.Values;
 
@@ -85,6 +86,44 @@ public static class ValueChecks
                 return set;
             }
 
+            case FieldKind.Array:
+            {
+                if (value is not ArrayValue array)
+                {
+                    return Fail("Expected an array.", path);
+                }
+
+                for (var i = 0; i < array.Items.Count; i++)
+                {
+                    var check = Validate(type.Element!, array.Items[i], $"{path}[{i}]");
+                    if (check.IsError)
+                    {
+                        return check;
+                    }
+                }
+
+                return array;
+            }
+
+            case FieldKind.Bag:
+            {
+                if (value is not BagValue bag)
+                {
+                    return Fail("Expected a bag.", path);
+                }
+
+                foreach (var (key, item) in bag.Entries)
+                {
+                    var check = Validate(type.Element!, item, $"{path}.{key}");
+                    if (check.IsError)
+                    {
+                        return check;
+                    }
+                }
+
+                return bag;
+            }
+
             case FieldKind.Map:
             {
                 if (value is not MapValue map)
@@ -118,6 +157,69 @@ public static class ValueChecks
 
     public static bool AreFinite(params double[] values) => values.All(double.IsFinite);
 
+    /// <summary>
+    /// Checks a value against the budget its field declares: how many elements a collection may hold
+    /// and how many bytes any value may take. A field with no declaration has no budget.
+    /// </summary>
+    public static Result WithinBudget(FieldDef field, Value value, string path)
+    {
+        if (field.MaxElements is { } most && Count(value) is { } count && count > most)
+        {
+            return Result.Fail(new HearthError(ErrorCode.BudgetExceeded, $"{field.Name} holds {count} element(s), over its budget of {most}.", path)
+                .WithDetail("budget", most.ToString()).WithDetail("actual", count.ToString()).WithDetail("unit", "elements"));
+        }
+
+        if (field.MaxBytes is { } bytes && SizeOf(value) > bytes)
+        {
+            return Result.Fail(new HearthError(ErrorCode.BudgetExceeded, $"{field.Name} takes {SizeOf(value)} byte(s), over its budget of {bytes}.", path)
+                .WithDetail("budget", bytes.ToString()).WithDetail("actual", SizeOf(value).ToString()).WithDetail("unit", "bytes"));
+        }
+
+        return Result.Ok();
+    }
+
+    /// <summary>How many items a collection holds, or null for any other value.</summary>
+    public static int? Count(Value value) => Items(value) is { } items ? items.Count : Entries(value)?.Count;
+
+    private static IReadOnlyList<Value>? Items(Value value) => value switch
+    {
+        ListValue list => list.Items,
+        SetValue set => set.Items,
+        ArrayValue array => array.Items,
+        _ => null,
+    };
+
+    private static IReadOnlyList<KeyValuePair<string, Value>>? Entries(Value value) => value switch
+    {
+        MapValue map => map.Entries,
+        BagValue bag => bag.Entries,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The bytes a value takes, in the kernel's own count: fixed sizes for scalars, UTF-8 lengths
+    /// for text, and eight bytes of overhead for each collection and each keyed entry. Deterministic
+    /// on every machine, so a budget means the same thing everywhere.
+    /// </summary>
+    public static long SizeOf(Value value) => value switch
+    {
+        BoolValue => 1,
+        IntValue or FloatValue or DurationValue or AngleValue or TimeValue => 8,
+        StringValue text => System.Text.Encoding.UTF8.GetByteCount(text.Item),
+        EnumValue member => System.Text.Encoding.UTF8.GetByteCount(member.Item),
+        ColorValue => 16,
+        VectorValue => 24,
+        QuaternionValue => 32,
+        RefValue => 16,
+        AssetValue asset => 32 + System.Text.Encoding.UTF8.GetByteCount(asset.Format),
+        RawValue raw => System.Text.Encoding.UTF8.GetByteCount(raw.Json),
+        ListValue list => 8 + list.Items.Sum(SizeOf),
+        SetValue set => 8 + set.Items.Sum(SizeOf),
+        ArrayValue array => 8 + array.Items.Sum(SizeOf),
+        MapValue or BagValue => 8 + Entries(value)!.Sum(pair => System.Text.Encoding.UTF8.GetByteCount(pair.Key) + 8 + SizeOf(pair.Value)),
+        _ => 0,
+    };
+
     /// <summary>The type of a value, as far as the value alone reveals it. Collection element types are not recovered.</summary>
     public static FieldType TypeOf(Value value) => value.Kind switch
     {
@@ -136,6 +238,8 @@ public static class ValueChecks
         FieldKind.List => FieldType.ListOf(FieldType.Raw),
         FieldKind.Map => FieldType.MapOf(FieldType.String, FieldType.Raw),
         FieldKind.Set => FieldType.SetOf(FieldType.Raw),
+        FieldKind.Array => FieldType.ArrayOf(FieldType.Raw),
+        FieldKind.Bag => FieldType.BagOf(FieldType.Raw),
         _ => FieldType.Raw,
     };
 }

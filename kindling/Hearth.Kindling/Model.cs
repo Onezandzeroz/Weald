@@ -26,7 +26,10 @@ public enum PortKind
 /// One typed value of an Ember. The default is kept as source text for the printer and compiled from
 /// <see cref="TextAt"/>, which is where it starts in the source.
 /// </summary>
-public sealed record ValueDecl(PortKind Kind, string Name, string Type, string? Default, SyncClass? Sync, Span At)
+/// <summary>The budget a collection declares: the most items it may hold and the most bytes it may take. A null is no limit of that kind.</summary>
+public sealed record Budget(int? MaxElements, long? MaxBytes);
+
+public sealed record ValueDecl(PortKind Kind, string Name, string Type, string? Default, SyncClass? Sync, Span At, Budget? Budget = null)
 {
     public Span? TextAt { get; init; }
 }

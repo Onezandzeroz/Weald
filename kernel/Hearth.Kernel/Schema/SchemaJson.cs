@@ -66,6 +66,16 @@ public static class SchemaJson
                 writer.WriteString("hint", field.Hint);
             }
 
+            if (field.MaxElements is { } maxElements)
+            {
+                writer.WriteNumber("maxElements", maxElements);
+            }
+
+            if (field.MaxBytes is { } maxBytes)
+            {
+                writer.WriteNumber("maxBytes", maxBytes);
+            }
+
             if (field.Relation is { } relation)
             {
                 writer.WritePropertyName("relation");
@@ -364,6 +374,28 @@ public static class SchemaJson
         TryReadString(element, "unit", out var unit, out _, required: false);
         TryReadString(element, "hint", out var hint, out _, required: false);
 
+        int? maxElements = null;
+        if (element.TryGetProperty("maxElements", out var maxElementsElement))
+        {
+            if (maxElementsElement.ValueKind != JsonValueKind.Number || !maxElementsElement.TryGetInt32(out var most) || most < 1)
+            {
+                return new HearthError(ErrorCode.SchemaViolation, "maxElements is a whole number of one or more.", $"{path}/maxElements");
+            }
+
+            maxElements = most;
+        }
+
+        long? maxBytes = null;
+        if (element.TryGetProperty("maxBytes", out var maxBytesElement))
+        {
+            if (maxBytesElement.ValueKind != JsonValueKind.Number || !maxBytesElement.TryGetInt64(out var bytes) || bytes < 1)
+            {
+                return new HearthError(ErrorCode.SchemaViolation, "maxBytes is a whole number of one or more.", $"{path}/maxBytes");
+            }
+
+            maxBytes = bytes;
+        }
+
         return new FieldDef
         {
             Id = id,
@@ -374,6 +406,8 @@ public static class SchemaJson
             Unit = unit,
             Hint = hint,
             Relation = relation,
+            MaxElements = maxElements,
+            MaxBytes = maxBytes,
         };
     }
 

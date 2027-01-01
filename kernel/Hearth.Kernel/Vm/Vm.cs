@@ -191,8 +191,20 @@ public sealed class Vm
                 }
 
                 case OpCode.StoreVar:
-                    frame.Variables[instruction.A] = stack[--sp];
+                {
+                    var stored = stack[--sp];
+
+                    // A collection variable is budgeted: a write over its budget stops here, before anything is written.
+                    if (frame.MaxElements is { } limits && instruction.A < limits.Length && limits[instruction.A] > 0 && stored.O is Value storedValue && ValueChecks.Count(storedValue) is { } held && held > limits[instruction.A])
+                    {
+                        throw new VmFault(new HearthError(ErrorCode.BudgetExceeded, $"A write holds {held} item(s), over this collection's budget of {limits[instruction.A]}.", Where(at), at)
+                            .WithDetail("budget", limits[instruction.A].ToString()).WithDetail("actual", held.ToString()).WithDetail("unit", "elements"));
+                    }
+
+                    frame.Variables[instruction.A] = stored;
                     break;
+                }
+
                 case OpCode.IntToFloat:
                     stack[sp - 1] = Slot.Float(stack[sp - 1].I);
                     break;
@@ -455,7 +467,7 @@ public sealed class Vm
 
                 case OpCode.CallBuiltin:
                 {
-                    var failure = RunBuiltIn((BuiltIn)instruction.A, stack, ref sp, frame, at);
+                    var failure = RunBuiltIn((BuiltIn)instruction.A, instruction.B, stack, ref sp, frame, at);
                     if (failure is not null)
                     {
                         _sp = sp;
@@ -557,6 +569,36 @@ public sealed class Vm
 
     private static HearthError Failed(SourceSpan at, string message) => new(ErrorCode.ExecutionError, message, Where(at), at);
 
+    /// <summary>The fault for a slot that should hold a collection and holds nothing yet.</summary>
+    private static HearthError? NoCollection(Slot slot, SourceSpan at) => slot.O is Value ? null : Failed(at, "This collection has no value yet.");
+
+    private static IReadOnlyList<Value> Items(Slot slot) => slot.O switch
+    {
+        ListValue list => list.Items,
+        ArrayValue array => array.Items,
+        SetValue set => set.Items,
+        _ => [],
+    };
+
+    private static IReadOnlyList<KeyValuePair<string, Value>>? Entries(Slot slot) => slot.O switch
+    {
+        MapValue map => map.Entries,
+        BagValue bag => bag.Entries,
+        _ => null,
+    };
+
+    /// <summary>True when an index is inside a collection; otherwise the typed error for it. At the end is a valid place to insert.</summary>
+    private static bool InRange(int index, int count, SourceSpan at, out HearthError? fault, bool atEnd = false)
+    {
+        fault = null;
+        if (index < 0 || index > count - (atEnd ? 0 : 1))
+        {
+            fault = Failed(at, $"Index {index} is outside a collection of {count}.");
+        }
+
+        return fault is null;
+    }
+
     private static string Where(SourceSpan at) => $"line:{at.Line} column:{at.Column}";
 
     private static double Number(Slot slot) => slot.Kind == SlotKind.Int ? slot.I : slot.F;
@@ -574,10 +616,275 @@ public sealed class Vm
     }
 
     /// <summary>Runs a built-in over arguments on the stack. Returns its error, or null when it ran.</summary>
-    private static HearthError? RunBuiltIn(BuiltIn builtIn, Slot[] stack, ref int sp, Frame frame, SourceSpan at)
+    private static HearthError? RunBuiltIn(BuiltIn builtIn, int arguments, Slot[] stack, ref int sp, Frame frame, SourceSpan at)
     {
         switch (builtIn)
         {
+            case BuiltIn.MakeList:
+            case BuiltIn.MakeArray:
+            case BuiltIn.MakeMap:
+            {
+                var count = builtIn == BuiltIn.MakeMap ? arguments * 2 : arguments;
+                var values = new Value[count];
+                for (var i = 0; i < count; i++)
+                {
+                    values[i] = stack[sp - count + i].ToValue()!;
+                }
+
+                var keys = new string[arguments];
+                if (builtIn == BuiltIn.MakeMap)
+                {
+                    for (var i = 0; i < arguments; i++)
+                    {
+                        keys[i] = stack[sp - count + 2 * i].AsString!;
+                    }
+                }
+
+                sp -= count;
+                stack[sp++] = Slot.Of(builtIn switch
+                {
+                    BuiltIn.MakeList => new ListValue(values),
+                    BuiltIn.MakeArray => new ArrayValue(values),
+                    _ => new MapValue(keys.Select((key, i) => new KeyValuePair<string, Value>(key, values[2 * i + 1]))),
+                });
+                break;
+            }
+
+            case BuiltIn.Count:
+            {
+                if (NoCollection(stack[sp - 1], at) is { } none)
+                {
+                    return none;
+                }
+
+                var counted = (Value)stack[sp - 1].O!;
+                stack[sp - 1] = Slot.Of(ValueChecks.Count(counted) ?? 0);
+                break;
+            }
+
+            case BuiltIn.Contains:
+            {
+                var needle = stack[--sp].ToValue()!;
+                var collection = stack[sp - 1];
+                if (NoCollection(collection, at) is { } none)
+                {
+                    return none;
+                }
+
+                stack[sp - 1] = Slot.Of(Entries(collection) is { } keyed ? needle is StringValue text && keyed.Any(pair => pair.Key == text.Item) : Items(collection).Any(item => item.Equals(needle)));
+                break;
+            }
+
+            case BuiltIn.Pick:
+            {
+                var index = (int)stack[--sp].I;
+                var collection = stack[sp - 1];
+                if (NoCollection(collection, at) is { } none)
+                {
+                    return none;
+                }
+
+                // A dictionary or a bag yields its keys, in key order.
+                var count = Entries(collection)?.Count ?? Items(collection).Count;
+                if (!InRange(index, count, at, out var outside))
+                {
+                    return outside;
+                }
+
+                stack[sp - 1] = Entries(collection) is { } keyed ? Slot.Of(keyed[index].Key) : Slot.Of(Items(collection)[index]);
+                break;
+            }
+
+            case BuiltIn.GetKey:
+            {
+                var key = stack[--sp].AsString!;
+                var collection = stack[sp - 1];
+                if (NoCollection(collection, at) is { } none)
+                {
+                    return none;
+                }
+
+                var found = Entries(collection)?.FirstOrDefault(pair => pair.Key == key);
+                if (found is not { Value: { } value })
+                {
+                    return Failed(at, $"No key \"{key}\" in this dictionary or bag.");
+                }
+
+                stack[sp - 1] = Slot.Of(value);
+                break;
+            }
+
+            case BuiltIn.SetKey:
+            {
+                var value = stack[--sp];
+                var key = stack[--sp].AsString!;
+                var collection = stack[sp - 1];
+                if (NoCollection(collection, at) is { } none)
+                {
+                    return none;
+                }
+
+                if (Entries(collection) is not { } keyed)
+                {
+                    return Failed(at, "setKey writes a dictionary or a bag.");
+                }
+
+                var replaced = keyed.Where(pair => pair.Key != key).Append(new KeyValuePair<string, Value>(key, value.ToValue()!));
+                stack[sp - 1] = Slot.Of(collection.Kind == SlotKind.Bag ? new BagValue(replaced) : new MapValue(replaced));
+                break;
+            }
+
+            case BuiltIn.RemoveKey:
+            {
+                var key = stack[--sp].AsString!;
+                var collection = stack[sp - 1];
+                if (NoCollection(collection, at) is { } none)
+                {
+                    return none;
+                }
+
+                if (Entries(collection) is not { } keyed)
+                {
+                    return Failed(at, "removeKey reads a dictionary or a bag.");
+                }
+
+                var kept = keyed.Where(pair => pair.Key != key);
+                stack[sp - 1] = Slot.Of(collection.Kind == SlotKind.Bag ? new BagValue(kept) : new MapValue(kept));
+                break;
+            }
+
+            case BuiltIn.IndexOf:
+            case BuiltIn.Remove:
+            {
+                var needle = stack[--sp].ToValue()!;
+                var collection = stack[sp - 1];
+                if (NoCollection(collection, at) is { } none)
+                {
+                    return none;
+                }
+
+                var items = Items(collection);
+                var found = -1;
+                for (var i = 0; i < items.Count && found < 0; i++)
+                {
+                    if (items[i].Equals(needle))
+                    {
+                        found = i;
+                    }
+                }
+
+                if (builtIn == BuiltIn.IndexOf)
+                {
+                    stack[sp - 1] = Slot.Of((long)found);
+                    break;
+                }
+
+                var remaining = (found < 0 ? items : items.Where((_, position) => position != found)).ToArray();
+                stack[sp - 1] = Slot.Of(collection.Kind switch
+                {
+                    SlotKind.Array => new ArrayValue(remaining),
+                    SlotKind.Set => new SetValue(remaining),
+                    _ => new ListValue(remaining),
+                });
+                break;
+            }
+
+            case BuiltIn.Add:
+            {
+                var item = stack[--sp].ToValue()!;
+                var collection = stack[sp - 1];
+                if (NoCollection(collection, at) is { } none)
+                {
+                    return none;
+                }
+
+                // A bag mints an id for the item, so two equal items stay distinct.
+                stack[sp - 1] = collection.Kind switch
+                {
+                    SlotKind.List => Slot.Of(new ListValue([.. Items(collection), item])),
+                    SlotKind.Array => Slot.Of(new ArrayValue([.. Items(collection), item])),
+                    SlotKind.Set => Slot.Of(new SetValue([.. Items(collection), item])),
+                    SlotKind.Bag when frame.Host is { } host => Slot.Of(new BagValue([.. Entries(collection)!, new KeyValuePair<string, Value>(host.MintId(), item)])),
+                    _ => Slot.None,
+                };
+                break;
+            }
+
+            case BuiltIn.InsertAt:
+            {
+                var item = stack[--sp].ToValue()!;
+                var index = (int)stack[--sp].I;
+                var collection = stack[sp - 1];
+                if (NoCollection(collection, at) is { } none)
+                {
+                    return none;
+                }
+
+                var items = Items(collection);
+                if (!InRange(index, items.Count, at, out var outside, atEnd: true))
+                {
+                    return outside;
+                }
+
+                var inserted = new List<Value>(items.Count + 1);
+                inserted.AddRange(items.Take(index));
+                inserted.Add(item);
+                inserted.AddRange(items.Skip(index));
+                stack[sp - 1] = Slot.Of(collection.Kind == SlotKind.Array ? new ArrayValue(inserted) : new ListValue(inserted));
+                break;
+            }
+
+            case BuiltIn.SetAt:
+            case BuiltIn.RemoveAt:
+            {
+                var index = (int)stack[--sp].I;
+                var item = builtIn == BuiltIn.SetAt ? stack[--sp].ToValue()! : null;
+                var collection = stack[sp - 1];
+                if (NoCollection(collection, at) is { } none)
+                {
+                    return none;
+                }
+
+                var items = Items(collection);
+                if (!InRange(index, items.Count, at, out var outside))
+                {
+                    return outside;
+                }
+
+                var changed = items.ToArray();
+                if (item is null)
+                {
+                    changed = items.Where((_, position) => position != index).ToArray();
+                }
+                else
+                {
+                    changed[index] = item;
+                }
+
+                stack[sp - 1] = Slot.Of(collection.Kind == SlotKind.Array ? new ArrayValue(changed) : new ListValue(changed));
+                break;
+            }
+
+            case BuiltIn.Clear:
+            {
+                var collection = stack[sp - 1];
+                if (NoCollection(collection, at) is { } none)
+                {
+                    return none;
+                }
+
+                stack[sp - 1] = Slot.Of(collection.Kind switch
+                {
+                    SlotKind.Array => ArrayValue.Empty,
+                    SlotKind.Map => MapValue.Empty,
+                    SlotKind.Bag => BagValue.Empty,
+                    SlotKind.Set => SetValue.Empty,
+                    _ => ListValue.Empty,
+                });
+                break;
+            }
+
+
             case BuiltIn.Abs:
                 if (stack[sp - 1].Kind == SlotKind.Int)
                 {

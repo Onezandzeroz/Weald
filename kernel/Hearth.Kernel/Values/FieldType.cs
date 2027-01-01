@@ -25,6 +25,16 @@ public enum FieldKind
     Map,
     Set,
     Raw,
+
+    /// <summary>
+    /// An ordered sequence that merges as a whole: a write replaces the entire value, where a
+    /// <see cref="List"/> takes item changes that concurrent writers both land. Appended after
+    /// <see cref="Raw"/> so no kind's number moves.
+    /// </summary>
+    Array,
+
+    /// <summary>Items keyed by an id the writer mints, so duplicates stay distinct and concurrent adds both land.</summary>
+    Bag,
 }
 
 /// <summary>What a relation means to tools, agents and the inspector.</summary>
@@ -77,7 +87,8 @@ public sealed record RelationDecl(RelationKind Kind, Cardinality Cardinality, On
 /// The type of a field, written as text in one canonical form: <c>bool</c>, <c>int</c>, <c>float</c>,
 /// <c>string</c>, <c>enum(core.lightKind)</c>, <c>color</c>, <c>vector</c>, <c>quaternion</c>, <c>duration</c>,
 /// <c>angle</c>, <c>time</c>, <c>asset(mesh)</c>, <c>ref(entity)</c>, <c>ref(component)</c>,
-/// <c>ref(iface:core.IToggle)</c>, <c>ref(resident)</c>, <c>list(T)</c>, <c>map(K, V)</c>, <c>set(T)</c>.
+/// <c>ref(iface:core.IToggle)</c>, <c>ref(resident)</c>, <c>list(T)</c>, <c>map(K, V)</c>, <c>set(T)</c>,
+/// <c>array(T)</c>, <c>bag(T)</c>.
 /// </summary>
 public sealed record FieldType
 {
@@ -148,6 +159,15 @@ public sealed record FieldType
 
     public static FieldType MapOf(FieldType key, FieldType element) => new() { Kind = FieldKind.Map, Key = key, Element = element };
 
+    /// <summary>An ordered sequence that merges as a whole.</summary>
+    public static FieldType ArrayOf(FieldType element) => new() { Kind = FieldKind.Array, Element = element };
+
+    /// <summary>Items keyed by an id, so duplicates stay distinct.</summary>
+    public static FieldType BagOf(FieldType element) => new() { Kind = FieldKind.Bag, Element = element };
+
+    /// <summary>True for the four collection kinds: list, map, set, array and bag.</summary>
+    public bool IsCollection => Kind is FieldKind.List or FieldKind.Map or FieldKind.Set or FieldKind.Array or FieldKind.Bag;
+
     /// <summary>True for <c>ref</c> and for lists or sets of refs: the fields that carry relations.</summary>
     public bool IsRelation => Kind == FieldKind.Ref || ((Kind is FieldKind.List or FieldKind.Set) && Element is { Kind: FieldKind.Ref });
 
@@ -178,6 +198,8 @@ public sealed record FieldType
         FieldKind.List => $"list({Element!.ToCanonicalString()})",
         FieldKind.Set => $"set({Element!.ToCanonicalString()})",
         FieldKind.Map => $"map({Key!.ToCanonicalString()}, {Element!.ToCanonicalString()})",
+        FieldKind.Array => $"array({Element!.ToCanonicalString()})",
+        FieldKind.Bag => $"bag({Element!.ToCanonicalString()})",
         _ => "raw",
     };
 
@@ -265,6 +287,8 @@ public sealed record FieldType
                     "list" => Wrap(inner, ListOf),
                     "set" => Wrap(inner, SetOf),
                     "map" => ParseMap(inner),
+                    "array" => Wrap(inner, ArrayOf),
+                    "bag" => Wrap(inner, BagOf),
                     _ => Fail($"Unknown compound type \"{name}\"."),
                 };
             }

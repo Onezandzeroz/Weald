@@ -290,8 +290,14 @@ public static class EmberCompiler
                     return Result<CompiledEmber>.Fail(Fault($"{decl.Name} is declared as \"{decl.Type}\", which is not a type of the catalogue.", Source.Of(decl.At), "a type of the catalogue", decl.Type));
                 }
 
+                if (decl.Budget is not null && !type.IsCollection)
+                {
+                    return Result<CompiledEmber>.Fail(Fault($"{decl.Name} is a {TypeCatalog.NameOf(type)}, and a budget belongs on a collection.", Source.Of(decl.At), "a collection", TypeCatalog.NameOf(type)));
+                }
+
+                var budget = TypeCatalog.BudgetOf(type, decl.Budget);
                 _types[decl.Name] = type;
-                Add(new Variable(decl.Name, kind, type, 0, _variables.Count));
+                Add(new Variable(decl.Name, kind, type, 0, _variables.Count, budget?.MaxElements ?? 0, budget?.MaxBytes ?? 0));
             }
 
             foreach (var decl in ember.Events)
@@ -335,8 +341,34 @@ public static class EmberCompiler
                     return Result<CompiledEmber>.Fail(body.Error!);
                 }
 
+                // A parameter may name its type, `xs: List(Int)`, or take the type of its first use.
+                var parameters = new List<Local>();
+                foreach (var written in decl.Params)
+                {
+                    var colon = written.IndexOf(':', StringComparison.Ordinal);
+                    var parameterName = (colon < 0 ? written : written[..colon]).Trim();
+                    var typeName = (colon < 0 ? string.Empty : written[(colon + 1)..]).Trim();
+                    if (parameterName.Length == 0 || char.IsUpper(parameterName[0]))
+                    {
+                        return Result<CompiledEmber>.Fail(Fault($"A function parameter is a name, or `name: Type`, and \"{written}\" is not.", Source.Of(decl.At), "a name, or name: Type", written));
+                    }
+
+                    FieldType? writtenType = null;
+                    if (colon >= 0)
+                    {
+                        if (!TypeCatalog.TryParse(typeName, out var parsedType))
+                        {
+                            return Result<CompiledEmber>.Fail(Fault($"A function parameter is a name, or `name: Type`, and \"{written}\" is not.", Source.Of(decl.At), "a name, or name: Type", written));
+                        }
+
+                        writtenType = parsedType;
+                    }
+
+                    parameters.Add(new Local(parameterName, parameters.Count) { Type = writtenType, BoundAt = writtenType is null ? null : Source.Of(decl.At) });
+                }
+
                 _functionBodies[decl.Name] = body.Value;
-                _functions[decl.Name] = new FunctionSignature(decl.Name, decl.Params.Select((p, i) => new Local(p, i)).ToArray(), Source.Of(decl.At)) { Index = _functions.Count };
+                _functions[decl.Name] = new FunctionSignature(decl.Name, parameters, Source.Of(decl.At)) { Index = _functions.Count };
             }
 
             FindImpureFunctions();

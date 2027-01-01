@@ -1,5 +1,6 @@
 using Hearth.Kernel.Errors;
 using Hearth.Kernel.Values;
+using Hearth.Kernel.Vm;
 using Hearth.Kindling;
 using Hearth.Kindling.Grammar;
 
@@ -37,6 +38,64 @@ public sealed class StatementChecker
     public bool ReturnsNothing { get; private set; }
 
     public Result<IReadOnlyList<TStmt>> Check(IReadOnlyList<Stmt> body) => Block(body, insideLoop: false);
+
+    /// <summary>
+    /// `foreach x in c { ... }` runs as a while loop over three locals of the body: the collection,
+    /// its count and a position. Each pass reads the item at the position, steps past it, and then
+    /// runs the body, so a continue steps too. The hidden names cannot be written, as identifiers
+    /// start with a letter. A dictionary or a bag yields its keys, in key order.
+    /// </summary>
+    private Result<TStmt> Each(ForEachStmt each, SourceSpan at)
+    {
+        var collection = _expressions.Check(each.Collection);
+        if (collection.IsError)
+        {
+            return Result<TStmt>.Fail(collection.Error!);
+        }
+
+        var type = collection.Value.Type;
+        if (!type.IsCollection || type.Element is null)
+        {
+            return Result<TStmt>.Fail(Fail($"A foreach reads a collection with an element type, and this is a {TypeCatalog.NameOf(type)}.", each.Collection.At, "a collection", TypeCatalog.NameOf(type)));
+        }
+
+        var itemType = type.Kind is FieldKind.Map or FieldKind.Bag ? FieldType.String : type.Element;
+        var source = _scope.Declare($"__each{_scope.Count}", type, at);
+        var count = _scope.Declare($"__count{_scope.Count}", FieldType.Int, at);
+        var position = _scope.Declare($"__position{_scope.Count}", FieldType.Int, at);
+        var item = _scope.Declare(each.Variable, itemType, at);
+        foreach (var declared in new[] { source, count, position, item })
+        {
+            if (declared.IsError)
+            {
+                return Result<TStmt>.Fail(declared.Error!);
+            }
+        }
+
+        var body = Block(each.Body.Body, insideLoop: true);
+        if (body.IsError)
+        {
+            return Result<TStmt>.Fail(body.Error!);
+        }
+
+        TExpr Read(Local local) => new TLocal(local, local.Type!, at);
+        TStmt Put(Local local, TExpr value) => new TWrite(new WriteTarget(null, local.Index, local.Type!), value, at);
+        var loop = new TWhile(
+            new TBinary(BinaryOp.Less, Read(position.Value), Read(count.Value), FieldType.Bool, at),
+            [
+                Put(item.Value, new TCall(BuiltIn.Pick, [Read(source.Value), Read(position.Value)], itemType, at)),
+                Put(position.Value, new TBinary(BinaryOp.Add, Read(position.Value), new TConst(new IntValue(1), FieldType.Int, at), FieldType.Int, at)),
+                .. body.Value,
+            ],
+            at);
+        return new TBlock(
+        [
+            Put(source.Value, collection.Value),
+            Put(count.Value, new TCall(BuiltIn.Count, [Read(source.Value)], FieldType.Int, at)),
+            Put(position.Value, new TConst(new IntValue(0), FieldType.Int, at)),
+            loop,
+        ], at);
+    }
 
     private Result<IReadOnlyList<TStmt>> Block(IReadOnlyList<Stmt> statements, bool insideLoop)
     {
@@ -224,8 +283,8 @@ public sealed class StatementChecker
                 return body.IsError ? Result<TStmt>.Fail(body.Error!) : new TWhile(condition.Value, body.Value, at);
             }
 
-            case ForEachStmt:
-                return Result<TStmt>.Fail(Fail("forEach reads a collection. Lists, arrays, dictionaries and bags come in a later slice of Phase 1.", statement.At, "a collection", "none yet"));
+            case ForEachStmt each:
+                return Each(each, at);
 
             case TryStmt guard:
             {

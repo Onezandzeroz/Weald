@@ -36,6 +36,27 @@ public sealed record RemoveComponent(ElementId Component) : Change;
     /// <summary>Withdraws a context value. A use that read it is missing from then on.</summary>
     public sealed record DropContext(ElementId Entity, string Name) : Change;
 
+    /// <summary>Replaces the item at an index of a list or an array.</summary>
+    public sealed record SetItemAt(ElementId Holder, int FieldId, int Index, Value Value) : Change;
+
+    /// <summary>
+    /// Adds an item to the end of a list. Concurrent writers both land, each after what the earlier
+    /// one added, in the order they settle. An array takes none: it merges as a whole.
+    /// </summary>
+    public sealed record AppendItem(ElementId Holder, int FieldId, Value Value) : Change;
+
+    /// <summary>Inserts an item into a list at an index, from zero to its count.</summary>
+    public sealed record InsertItem(ElementId Holder, int FieldId, int Index, Value Value) : Change;
+
+    /// <summary>Removes the item at an index of a list.</summary>
+    public sealed record RemoveItemAt(ElementId Holder, int FieldId, int Index) : Change;
+
+    /// <summary>Sets the value under a key of a dictionary or a bag. A key that is not there is added.</summary>
+    public sealed record SetKey(ElementId Holder, int FieldId, string Key, Value Value) : Change;
+
+    /// <summary>Removes the value under a key of a dictionary or a bag. A key that is already gone is no change, so two writers may remove one key.</summary>
+    public sealed record RemoveKey(ElementId Holder, int FieldId, string Key) : Change;
+
 /// <summary>Records a note in the chronicle without touching state.</summary>
 public sealed record Notice(string Text) : Change;
 

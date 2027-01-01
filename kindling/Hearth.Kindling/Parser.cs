@@ -42,7 +42,8 @@ public static class Parser
 
     private static readonly Regex PropertyPath = new(@"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$", RegexOptions.Compiled);
 
-    private static readonly Regex ValueLine = new(@"^([a-z][A-Za-z0-9_]*)\s*:\s*([A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*)\s*(?:\(sync\s*:\s*(\w+)\))?\s*(?:=\s*(.*))?$", RegexOptions.Compiled);
+    /// <summary>`name: Type (attribute: value, ...) = default`. A type may take arguments, as `Dictionary(String, Int)` does; an attribute is `sync`, `max` or `bytes`. Groups: the name, the type, the attributes, the default.</summary>
+    private static readonly Regex ValueLine = new(@"^([a-z][A-Za-z0-9_]*)\s*:\s*([A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*(?:\((?:[^()]|\([^()]*\))*\))?)\s*(?:\(((?:sync|max|bytes)\s*:\s*\w+(?:\s*,\s*(?:sync|max|bytes)\s*:\s*\w+)*)\))?\s*(?:=\s*(.*))?$", RegexOptions.Compiled);
 
     private static readonly Regex EventLine = new(@"^([a-z][A-Za-z0-9_]*)\s*(?:\((.*)\))?$", RegexOptions.Compiled);
 
@@ -52,7 +53,7 @@ public static class Parser
     /// <summary>`Knock.pressed` or `Proximity.residentLeft` (a component's event: an UpperCamel source, then a lowerCamel event) or `rung` (one of this Ember's own events, lowerCamel). Groups: source, its event, a local event, the parameter.</summary>
     private static readonly Regex HandlerHead = new(@"^(?:([A-Z][A-Za-z0-9_]*)\.([A-Za-z][A-Za-z0-9_]*)|([a-z][A-Za-z0-9_]*))\s*(?:\(\s*([a-z][A-Za-z0-9_]*)\s*\))?$", RegexOptions.Compiled);
 
-    private static readonly Regex FunctionLine = new(@"^([a-z][A-Za-z0-9_]*)\s*(?:\((.*?)\))?\s*(.*)$", RegexOptions.Compiled);
+    private static readonly Regex FunctionLine = new(@"^([a-z][A-Za-z0-9_]*)\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*(.*)$", RegexOptions.Compiled);
 
     private static readonly Regex TestHead = new(@"^""([^""]*)""\s*\{", RegexOptions.Compiled);
 
@@ -223,22 +224,37 @@ public static class Parser
                         return new EmberResult(null, i + 1, clash);
                     }
 
-                    var syncText = m.Groups[3].Success ? m.Groups[3].Value : null;
-                    if (keyword != "state" && syncText is not null)
-                    {
-                        return Bad(at, "Only state declares a sync class.", $"no (sync: ...) on a {keyword}", rest);
-                    }
-
                     SyncClass? sync = null;
-                    if (syncText is not null)
+                    int? max = null;
+                    long? bytes = null;
+                    foreach (var attribute in (m.Groups[3].Success ? m.Groups[3].Value : string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
                     {
-                        if (!Enum.TryParse<SyncClass>(syncText, true, out var parsedSync) || !Enum.IsDefined(parsedSync))
+                        var pair = attribute.Split(':', StringSplitOptions.TrimEntries);
+                        if (pair.Length != 2)
                         {
-                            return Bad(at, "A sync class is one of local, owner, keeper or stream.", "sync: local|owner|keeper|stream", syncText);
+                            return Bad(at, "An attribute is `sync: owner`, `max: 64` or `bytes: 8192`.", "sync: ... | max: ... | bytes: ...", attribute);
                         }
 
-                        sync = parsedSync;
+                        switch (pair[0])
+                        {
+                            case "sync" when keyword == "state" && Enum.TryParse<SyncClass>(pair[1], true, out var parsedSync) && Enum.IsDefined(parsedSync):
+                                sync = parsedSync;
+                                break;
+                            case "sync":
+                                return Bad(at, keyword == "state" ? "A sync class is one of local, owner, keeper or stream." : "Only state declares a sync class.",
+                                    keyword == "state" ? "sync: local|owner|keeper|stream" : $"no (sync: ...) on a {keyword}", pair[1]);
+                            case "max" when int.TryParse(pair[1], out var most) && most >= 1:
+                                max = most;
+                                break;
+                            case "bytes" when long.TryParse(pair[1], out var size) && size >= 1:
+                                bytes = size;
+                                break;
+                            default:
+                                return Bad(at, $"An attribute is `sync: owner`, `max: 64` or `bytes: 8192`, and \"{attribute}\" is not one.", "sync: ... | max: ... | bytes: ...", attribute);
+                        }
                     }
+
+                    var budget = max is null && bytes is null ? null : new Budget(max, bytes);
 
                     var hasDefault = m.Groups[4].Success && m.Groups[4].Value.Trim().Length > 0;
                     if (keyword == "signal" && !hasDefault)
@@ -248,7 +264,7 @@ public static class Parser
 
                     var decl = new ValueDecl(
                         keyword switch { "param" => PortKind.Param, "input" => PortKind.Input, "output" => PortKind.Output, "state" => PortKind.State, _ => PortKind.Signal },
-                        valueName, m.Groups[2].Value, hasDefault ? m.Groups[4].Value.Trim() : null, sync, at)
+                        valueName, m.Groups[2].Value, hasDefault ? m.Groups[4].Value.Trim() : null, sync, at, budget)
                     {
                         TextAt = hasDefault ? Column(lines[i], m.Groups[4].Value.Trim(), at) : null,
                     };
@@ -524,8 +540,33 @@ public static class Parser
         return body[(open + 1)..close].Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(static l => l.Length > 0).ToArray();
     }
 
-    private static IEnumerable<string> SplitList(string text) =>
-        text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Where(static s => s.Length > 0);
+    /// <summary>The parts of a list in a declaration, split at the commas outside every bracket, so `Dictionary(String, Int)` stays one part.</summary>
+    private static IEnumerable<string> SplitList(string text)
+    {
+        var depth = 0;
+        var start = 0;
+        for (var i = 0; i <= text.Length; i++)
+        {
+            if (i == text.Length || (text[i] == ',' && depth == 0))
+            {
+                var part = text[start..i].Trim();
+                if (part.Length > 0)
+                {
+                    yield return part;
+                }
+
+                start = i + 1;
+            }
+            else if (text[i] is '(' or '[')
+            {
+                depth++;
+            }
+            else if (text[i] is ')' or ']')
+            {
+                depth--;
+            }
+        }
+    }
 
     private static string FirstWord(string text)
     {

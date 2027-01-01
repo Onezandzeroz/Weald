@@ -102,6 +102,8 @@ public static class ValueJson
         FieldKind.List => "list",
         FieldKind.Map => "map",
         FieldKind.Set => "set",
+        FieldKind.Array => "array",
+        FieldKind.Bag => "bag",
         _ => "raw",
     };
 
@@ -123,6 +125,8 @@ public static class ValueJson
         "list" => FieldKind.List,
         "map" => FieldKind.Map,
         "set" => FieldKind.Set,
+        "array" => FieldKind.Array,
+        "bag" => FieldKind.Bag,
         "raw" => FieldKind.Raw,
         _ => throw new FormatException($"Unknown value kind \"{name}\"."),
     };
@@ -279,6 +283,7 @@ public static class ValueJson
 
                 return Fail("Expected null or a 32-character element id.");
             case FieldKind.List:
+            case FieldKind.Array:
             {
                 if (element.ValueKind != JsonValueKind.Array)
                 {
@@ -299,7 +304,7 @@ public static class ValueJson
                     index++;
                 }
 
-                return new ListValue(items);
+                return type.Kind == FieldKind.Array ? new ArrayValue(items) : new ListValue(items);
             }
 
             case FieldKind.Set:
@@ -325,6 +330,7 @@ public static class ValueJson
             }
 
             case FieldKind.Map:
+            case FieldKind.Bag:
             {
                 if (element.ValueKind != JsonValueKind.Object)
                 {
@@ -348,7 +354,7 @@ public static class ValueJson
                     entries.Add(new KeyValuePair<string, Value>(property.Name, read.Value));
                 }
 
-                return new MapValue(entries);
+                return type.Kind == FieldKind.Bag ? new BagValue(entries) : new MapValue(entries);
             }
 
             case FieldKind.Raw:

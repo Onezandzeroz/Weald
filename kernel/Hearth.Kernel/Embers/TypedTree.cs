@@ -17,7 +17,7 @@ public enum ValueKind
 }
 
 /// <summary>A named value an Ember's code reads, and where to find it at run time.</summary>
-public sealed record Variable(string Name, ValueKind Kind, FieldType Type, int FieldId, int Index);
+public sealed record Variable(string Name, ValueKind Kind, FieldType Type, int FieldId, int Index, int MaxElements = 0, long MaxBytes = 0);
 
 public enum DelayKind
 {
@@ -54,6 +54,12 @@ public sealed record TCallFunction(int Function, IReadOnlyList<TExpr> Arguments,
 
 /// <summary>Reads the output of one of the Ember's delay nodes.</summary>
 public sealed record TDelay(DelaySpec Spec, bool Sampled, SourceSpan At) : TExpr(Spec.Type, At);
+
+/// <summary>A list or array literal whose items are not all constants, so it is built where it is evaluated. One of constants only is a <see cref="TConst"/>.</summary>
+public sealed record TListLit(IReadOnlyList<TExpr> Items, FieldType Type, SourceSpan At) : TExpr(Type, At);
+
+/// <summary>A dictionary literal whose values are not all constants.</summary>
+public sealed record TMapLit(IReadOnlyList<(string Key, TExpr Value)> Entries, FieldType Type, SourceSpan At) : TExpr(Type, At);
 
 /// <summary>A member of a value: a component of a vector, a resident's name.</summary>
 public sealed record TMember(TExpr Target, string Name, FieldType Type, SourceSpan At) : TExpr(Type, At);
@@ -98,6 +104,20 @@ public static class Reads
                 break;
             case TUse use:
                 yield return Read.Of(use.Use, use.Sampled);
+                break;
+            case TListLit list:
+                foreach (var read in list.Items.SelectMany(Of))
+                {
+                    yield return read;
+                }
+
+                break;
+            case TMapLit map:
+                foreach (var read in map.Entries.SelectMany(static entry => Of(entry.Value)))
+                {
+                    yield return read;
+                }
+
                 break;
             case TDelay delay:
                 yield return new Read(null, delay.Spec, delay.Sampled);

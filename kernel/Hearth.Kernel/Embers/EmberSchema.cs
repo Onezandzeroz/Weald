@@ -33,6 +33,8 @@ public static class EmberSchema
                 Replication = Policy(decl),
                 Hint = hints.TryGetValue(decl.Name, out var hint) ? hint : null,
                 Relation = type.Kind == FieldKind.Ref ? new RelationDecl(RelationKind.Link, Cardinality.One, OnTargetRemoved.Clear) : null,
+                MaxElements = TypeCatalog.BudgetOf(type, decl.Budget)?.MaxElements,
+                MaxBytes = TypeCatalog.BudgetOf(type, decl.Budget)?.MaxBytes,
             };
         }).Append(new FieldDef
         {

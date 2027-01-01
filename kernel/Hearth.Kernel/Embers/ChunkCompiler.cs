@@ -250,6 +250,23 @@ internal sealed class ChunkCompiler
             case TUse use:
                 b.Push(OpCode.LoadUse, use.Use.Index, 0, use.At);
                 break;
+            case TListLit list:
+                foreach (var item in list.Items)
+                {
+                    Expression(item);
+                }
+
+                b.Op(OpCode.CallBuiltin, (int)(list.Type.Kind == FieldKind.Array ? BuiltIn.MakeArray : BuiltIn.MakeList), list.Items.Count, list.At, pops: list.Items.Count);
+                break;
+            case TMapLit map:
+                foreach (var (key, value) in map.Entries)
+                {
+                    b.Push(OpCode.LoadS, b.String(key), 0, map.At);
+                    Expression(value);
+                }
+
+                b.Op(OpCode.CallBuiltin, (int)BuiltIn.MakeMap, map.Entries.Count, map.At, pops: map.Entries.Count * 2);
+                break;
             case TDelay delay:
                 b.Push(OpCode.LoadNode, delay.Spec.Index, 0, delay.At);
                 break;

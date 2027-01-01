@@ -61,6 +61,12 @@ public sealed record ConditionalExpr(Expr Condition, Expr Then, Expr Else, Span 
 /// <summary>Reads a context value provided by an ancestor.</summary>
 public sealed record UseExpr(string Name, Span At) : Expr(At);
 
+/// <summary>A list literal, `[1, 2]`. Its kind, list or array, is the kind of the place it is written, and a list otherwise.</summary>
+public sealed record ListExpr(IReadOnlyList<Expr> Items, Span At) : Expr(At);
+
+/// <summary>A dictionary literal, `{"a": 1, "b": 2}`, keyed by strings. Bag literals do not exist: a bag's ids are minted as items are added.</summary>
+public sealed record MapExpr(IReadOnlyList<(string Key, Expr Value)> Entries, Span At) : Expr(At);
+
 /// <summary>A statement as parsed.</summary>
 public abstract record Stmt(Span At);
 
@@ -319,6 +325,10 @@ public static class Syntax
 
                 case UseExpr use:
                     return ("use " + use.Name, 9);
+                case ListExpr list:
+                    return ("[" + string.Join(", ", list.Items.Select(item => Expression(item, 0))) + "]", 9);
+                case MapExpr map:
+                    return ("{" + string.Join(", ", map.Entries.Select(entry => Quote(entry.Key) + ": " + Expression(entry.Value, 0))) + "}", 9);
                 case UnaryExpr { Op: UnaryOp.Not } unary:
                     return ("not " + Expression(unary.Operand, 4), 3);
                 case UnaryExpr unary:
@@ -336,6 +346,8 @@ public static class Syntax
                     throw new InvalidOperationException($"No printing for {expr.GetType().Name}.");
             }
         }
+
+        private static string Quote(string text) => "\"" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
 
         private static int Precedence(BinaryOp op) => op switch
         {

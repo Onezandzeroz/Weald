@@ -266,6 +266,108 @@ public sealed record ListValue : Value
     public override int GetHashCode() => ValueEquality.Hash(Items);
 }
 
+/// <summary>
+/// An ordered sequence that merges as a whole. It holds what a <see cref="ListValue"/> holds; what
+/// differs is how concurrent writes settle, which the field's type declares.
+/// </summary>
+public sealed record ArrayValue : Value
+{
+    public ArrayValue(IReadOnlyList<Value> items) => Items = items;
+
+    public static ArrayValue Empty { get; } = new([]);
+
+    public IReadOnlyList<Value> Items { get; }
+
+    public override FieldKind Kind => FieldKind.Array;
+
+    public override void Write(Utf8JsonWriter writer, FieldType? type) => ValueJson.WriteTagged(writer, type, Kind, (w, v) =>
+    {
+        w.WriteStartArray();
+        var elementType = type?.Element;
+        foreach (var item in ((ArrayValue)v).Items)
+        {
+            item.Write(w, elementType);
+        }
+
+        w.WriteEndArray();
+    }, this);
+
+    public bool Equals(ArrayValue? other) => other is not null && ValueEquality.SequenceEquals(Items, other.Items);
+
+    public override int GetHashCode() => ValueEquality.Hash(Items);
+}
+
+/// <summary>
+/// Items keyed by an id the writer minted, so two equal items stay distinct. Kept sorted by
+/// ordinal id so the canonical form does not depend on insertion order. A concurrent add lands
+/// under its own id whatever else was added meanwhile.
+/// </summary>
+public sealed record BagValue : Value
+{
+    public BagValue(IEnumerable<KeyValuePair<string, Value>> entries)
+    {
+        var sorted = entries.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray();
+        for (var i = 1; i < sorted.Length; i++)
+        {
+            if (sorted[i - 1].Key == sorted[i].Key)
+            {
+                throw new ArgumentException($"Duplicate bag id \"{sorted[i].Key}\".", nameof(entries));
+            }
+        }
+
+        Entries = sorted;
+    }
+
+    public static BagValue Empty { get; } = new([]);
+
+    public IReadOnlyList<KeyValuePair<string, Value>> Entries { get; }
+
+    public override FieldKind Kind => FieldKind.Bag;
+
+    public override void Write(Utf8JsonWriter writer, FieldType? type) => ValueJson.WriteTagged(writer, type, Kind, (w, v) =>
+    {
+        w.WriteStartObject();
+        var elementType = type?.Element;
+        foreach (var (key, item) in ((BagValue)v).Entries)
+        {
+            w.WritePropertyName(key);
+            item.Write(w, elementType);
+        }
+
+        w.WriteEndObject();
+    }, this);
+
+    public bool Equals(BagValue? other)
+    {
+        if (other is null || Entries.Count != other.Entries.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < Entries.Count; i++)
+        {
+            if (Entries[i].Key != other.Entries[i].Key || !Equals(Entries[i].Value, other.Entries[i].Value))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (var (key, item) in Entries)
+        {
+            hash.Add(key);
+            hash.Add(item);
+        }
+
+        return hash.ToHashCode();
+    }
+}
+
 /// <summary>A map with string keys, kept sorted by ordinal key so the canonical form does not depend on insertion order.</summary>
 public sealed record MapValue : Value
 {

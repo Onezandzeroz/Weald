@@ -54,6 +54,12 @@ public sealed record FieldDef
     /// <summary>Present only on relation fields, where it declares kind, cardinality and lifecycle.</summary>
     public RelationDecl? Relation { get; init; }
 
+    /// <summary>The most items a collection field may hold. Null is no budget.</summary>
+    public int? MaxElements { get; init; }
+
+    /// <summary>The most bytes the field's value may take, in the kernel's count. Null is no budget.</summary>
+    public long? MaxBytes { get; init; }
+
     public bool IsRelation => Type.IsRelation;
 
     public override string ToString() => $"{Id} {Name}: {Type.ToCanonicalString()}";

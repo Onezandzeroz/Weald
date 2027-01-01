@@ -88,12 +88,23 @@ public static class SchemaRules
                 return Fail(schema, path, "A ref field declares a relation with kind, cardinality and onRemoved.");
             }
 
+            if (field.MaxElements is { } && !field.Type.IsCollection)
+            {
+                return Fail(schema, path, "maxElements belongs on a collection field.");
+            }
+
             if (field.Default is { } defaultValue)
             {
                 var check = ValueChecks.Validate(field.Type, defaultValue, path);
                 if (check.IsError)
                 {
                     return Result.Fail(check.Error.At($"{path}/default"));
+                }
+
+                var budget = ValueChecks.WithinBudget(field, defaultValue, $"{path}/default");
+                if (budget.IsError)
+                {
+                    return budget;
                 }
             }
         }

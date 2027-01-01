@@ -62,11 +62,13 @@ content hash. The hash must equal the one in `corpus/worlds/first-light/world.sh
 ```sh
 dotnet run --project host/Hearth.Host -- kindling test specs/kindling/vectors/door.kindling
 dotnet run --project host/Hearth.Host -- kindling test specs/kindling/vectors/context.kindling
+dotnet run --project host/Hearth.Host -- kindling test specs/kindling/vectors/collections.kindling
 ```
 
-The Door is the reference Ember of [`specs/kindling`](specs/kindling/README.md), and the Jacket
+The Door is the reference Ember of [`specs/kindling`](specs/kindling/README.md), the Jacket
 Trim shows context values: a `provide` an Ember gives what hangs under it, and a `use` that reads
-one. `kindling test` runs an Ember's tests headlessly, each in a world of its own, and names the
+one, and the Tray shows collections: a list, an array, a dictionary and a bag, each with its
+merge rule and a budget. `kindling test` runs an Ember's tests headlessly, each in a world of its own, and names the
 test, the line and the values when one fails. `kindling check <file>` compiles an Ember and prints the typed error or what it
 became; `kindling print <file>` parses and prints canonically; `kindling schema-pack` prints the
 catalogue of types, built-ins and schemas that a model reads before it writes Kindling.
@@ -143,7 +145,7 @@ The charter makes promises. Each is a test that fails when the promise is broken
 | [Presentation contract](specs/presentation/README.md) | v1, normative. Layout, five golden-byte vectors |
 | [Threshold protocol](specs/threshold/README.md) | v0, normative. Wire contract; 8 session tests and a 34-check end-to-end smoke test |
 | [Replication protocol](specs/replication/README.md) | v0, normative. Envelope, frame kinds, event encoding; the loopback proves identical hashes |
-| [Kindling grammar](specs/kindling/README.md) | v1, draft until G2. Expressions, statements, tests and context values; the compiler, the VM and the runtime; 12 vectors |
+| [Kindling grammar](specs/kindling/README.md) | v1, draft until G2. Expressions, statements, tests, context values and collections; the compiler, the VM and the runtime; 13 vectors |
 
 ## Conventions
 

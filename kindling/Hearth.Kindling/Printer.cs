@@ -207,9 +207,28 @@ public static class Printer
     private static string Value(string keyword, ValueDecl v)
     {
         var text = $"{keyword} {v.Name}: {v.Type}";
+        var attributes = new List<string>();
         if (v.Sync is { } sync)
         {
-            text += $" (sync: {sync.ToString().ToLowerInvariant()})";
+            attributes.Add($"sync: {sync.ToString().ToLowerInvariant()}");
+        }
+
+        if (v.Budget is { } budget)
+        {
+            if (budget.MaxElements is { } max)
+            {
+                attributes.Add($"max: {max}");
+            }
+
+            if (budget.MaxBytes is { } bytes)
+            {
+                attributes.Add($"bytes: {bytes}");
+            }
+        }
+
+        if (attributes.Count > 0)
+        {
+            text += $" ({string.Join(", ", attributes)})";
         }
 
         if (v.Default is not null)

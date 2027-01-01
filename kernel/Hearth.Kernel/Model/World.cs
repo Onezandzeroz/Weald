@@ -573,6 +573,18 @@ public sealed class World
                 return PlanContext(provide.Entity, provide.Name, provide.Value, actor, layer);
             case DropContext drop:
                 return PlanContext(drop.Entity, drop.Name, null, actor, layer);
+            case SetItemAt setAt:
+                return PlanItem(setAt.Holder, setAt.FieldId, (field, current) => CollectionEdits.SetAt(field, current, setAt.Index, setAt.Value), actor, layer, plan, setAt.Note);
+            case AppendItem append:
+                return PlanItem(append.Holder, append.FieldId, (field, current) => CollectionEdits.Append(field, current, append.Value), actor, layer, plan, append.Note);
+            case InsertItem insert:
+                return PlanItem(insert.Holder, insert.FieldId, (field, current) => CollectionEdits.Insert(field, current, insert.Index, insert.Value), actor, layer, plan, insert.Note);
+            case RemoveItemAt removeAt:
+                return PlanItem(removeAt.Holder, removeAt.FieldId, (field, current) => CollectionEdits.RemoveAt(field, current, removeAt.Index), actor, layer, plan, removeAt.Note);
+            case SetKey setKey:
+                return PlanItem(setKey.Holder, setKey.FieldId, (field, current) => CollectionEdits.SetKey(field, current, setKey.Key, setKey.Value), actor, layer, plan, setKey.Note);
+            case RemoveKey removeKey:
+                return PlanItem(removeKey.Holder, removeKey.FieldId, (field, current) => CollectionEdits.RemoveKey(field, current, removeKey.Key), actor, layer, plan, removeKey.Note);
             case Notice notice:
                 return new Planned { Kind = OpKind.Notice, Target = Root, Note = notice.Text };
             default:
@@ -588,47 +600,24 @@ public sealed class World
 
     private Result<Planned> PlanSetField(SetField set, Resident actor, LayerId layer)
     {
-        var denied = WriteDenied(actor, layer, "Writing a field");
-        if (denied.IsError)
+        var writable = FieldToWrite(set.Holder, set.FieldId, actor, layer, out var isEntity, out _, out var named);
+        if (writable.IsError)
         {
-            return Result<Planned>.Fail(denied.Error!);
+            return Result<Planned>.Fail(writable.Error!);
         }
 
-        var isEntity = _entities.ContainsKey(set.Holder);
-        var isComponent = _components.ContainsKey(set.Holder);
-        if (!isEntity && !isComponent)
-        {
-            return Result<Planned>.Fail(new HearthError(ErrorCode.NotFound, $"No element {set.Holder.ToShortString()} to write."));
-        }
-
-        var visibility = CheckWritable(set.Holder, actor, layer);
-        if (visibility.IsError)
-        {
-            return Result<Planned>.Fail(visibility.Error!);
-        }
-
-        var schema = isEntity ? _entitySchema : _components[set.Holder].Schema;
-        if (schema is null)
-        {
-            return Result<Planned>.Fail(new HearthError(ErrorCode.Dormant, $"{PathOf(set.Holder)} is dormant: this build does not know its schema, so it takes no part in simulation.", PathOf(set.Holder)));
-        }
-
-        if (isEntity && set.FieldId is EntitySchema.ChildrenField or EntitySchema.ComponentsField)
-        {
-            return Result<Planned>.Fail(new HearthError(ErrorCode.ValidationFailed, "Children and components are structural. Add or remove them instead of writing the list.", $"{PathOf(set.Holder)}/{schema.Field(set.FieldId)!.Name}"));
-        }
-
-        var field = schema.Field(set.FieldId);
-        if (field is null)
-        {
-            return Result<Planned>.Fail(new HearthError(ErrorCode.ValidationFailed, $"Field id {set.FieldId} is not in {schema.Version}.", PathOf(set.Holder))
-                .WithDetail("schema", schema.Version.ToString()));
-        }
-
-        var check = ValueChecks.Validate(field.Type, set.Value, $"{PathOf(set.Holder)}/{field.Name}");
+        var field = named!;
+        var path = $"{PathOf(set.Holder)}/{field.Name}";
+        var check = ValueChecks.Validate(field.Type, set.Value, path);
         if (check.IsError)
         {
             return Result<Planned>.Fail(check.Error);
+        }
+
+        var budget = ValueChecks.WithinBudget(field, set.Value, path);
+        if (budget.IsError)
+        {
+            return Result<Planned>.Fail(budget.Error!);
         }
 
         foreach (var target in Targets(set.Value))
@@ -660,6 +649,110 @@ public sealed class World
         }
 
         return new Planned { Kind = OpKind.SetField, Target = set.Holder, FieldId = set.FieldId, Value = set.Value, Note = set.Note };
+    }
+
+    /// <summary>
+    /// The field a write names, after the checks every write shares: the actor may write, the holder
+    /// is there and the actor may see it on this layer, its schema is known, and the field is one of
+    /// the schema's and not structural.
+    /// </summary>
+    private Result FieldToWrite(ElementId holder, int fieldId, Resident actor, LayerId layer, out bool isEntity, out Schema? schema, out FieldDef? field)
+    {
+        schema = null;
+        field = null;
+        isEntity = false;
+        var denied = WriteDenied(actor, layer, "Writing a field");
+        if (denied.IsError)
+        {
+            return denied;
+        }
+
+        isEntity = _entities.ContainsKey(holder);
+        var isComponent = _components.ContainsKey(holder);
+        if (!isEntity && !isComponent)
+        {
+            return Result.Fail(new HearthError(ErrorCode.NotFound, $"No element {holder.ToShortString()} to write."));
+        }
+
+        var visibility = CheckWritable(holder, actor, layer);
+        if (visibility.IsError)
+        {
+            return visibility;
+        }
+
+        schema = isEntity ? _entitySchema : _components[holder].Schema;
+        if (schema is null)
+        {
+            return Result.Fail(new HearthError(ErrorCode.Dormant, $"{PathOf(holder)} is dormant: this build does not know its schema, so it takes no part in simulation.", PathOf(holder)));
+        }
+
+        if (isEntity && fieldId is EntitySchema.ChildrenField or EntitySchema.ComponentsField)
+        {
+            return Result.Fail(new HearthError(ErrorCode.ValidationFailed, "Children and components are structural. Add or remove them instead of writing the list.", $"{PathOf(holder)}/{schema.Field(fieldId)!.Name}"));
+        }
+
+        field = schema.Field(fieldId);
+        return field is null
+            ? Result.Fail(new HearthError(ErrorCode.ValidationFailed, $"Field id {fieldId} is not in {schema.Version}.", PathOf(holder)).WithDetail("schema", schema.Version.ToString()))
+            : Result.Ok();
+    }
+
+    /// <summary>
+    /// Plans a change to one item of a collection as the write of the whole value it produces. It
+    /// starts from the latest value planned for the field in this change set, so two changes to one
+    /// field both land, and the budget is checked on what they leave.
+    /// </summary>
+    private Result<Planned> PlanItem(ElementId holder, int fieldId, Func<FieldDef, Value?, Result<Value>> apply, Resident actor, LayerId layer, List<Planned> plan, string? note)
+    {
+        var writable = FieldToWrite(holder, fieldId, actor, layer, out _, out _, out var target);
+        if (writable.IsError)
+        {
+            return Result<Planned>.Fail(writable.Error!);
+        }
+
+        var field = target!;
+        if (fieldId is EntitySchema.ContextField or EntitySchema.ContextClosedField)
+        {
+            return Result<Planned>.Fail(new HearthError(ErrorCode.ValidationFailed, "Context values are provided and withdrawn by name, with ProvideContext and DropContext.", $"{PathOf(holder)}/{field.Name}"));
+        }
+
+        var applied = apply(field, PlannedOrCurrent(holder, fieldId, plan) ?? CollectionEdits.EmptyOf(field.Type));
+        if (applied.IsError)
+        {
+            return Result<Planned>.Fail(applied.Error!);
+        }
+
+        var path = $"{PathOf(holder)}/{field.Name}";
+        var budget = ValueChecks.WithinBudget(field, applied.Value, path);
+        if (budget.IsError)
+        {
+            return Result<Planned>.Fail(budget.Error!);
+        }
+
+        foreach (var reference in Targets(applied.Value))
+        {
+            var exists = field.Type.Element?.IsResidentRef == true ? _residents.ContainsKey(new ResidentId(reference)) : Exists(reference);
+            if (!exists)
+            {
+                return Result<Planned>.Fail(new HearthError(ErrorCode.NotFound, $"Relation target {reference.ToShortString()} does not exist.", path));
+            }
+        }
+
+        return new Planned { Kind = OpKind.SetField, Target = holder, FieldId = fieldId, Value = applied.Value, Note = note };
+    }
+
+    /// <summary>The value a field will have once everything planned so far in this change set has landed, or its value now.</summary>
+    private Value? PlannedOrCurrent(ElementId holder, int fieldId, List<Planned> plan)
+    {
+        for (var i = plan.Count - 1; i >= 0; i--)
+        {
+            if (plan[i].Kind == OpKind.SetField && plan[i].Target == holder && plan[i].FieldId == fieldId)
+            {
+                return plan[i].Value;
+            }
+        }
+
+        return FieldsOf(holder)?.Get(fieldId);
     }
 
     /// <summary>
@@ -1157,8 +1250,9 @@ public sealed class World
     private static IEnumerable<ElementId> Targets(Value value) => value switch
     {
         RefValue r when !r.IsNone => [r.Target],
-        ListValue or SetValue => ((IEnumerable<Value>)((value as ListValue)?.Items ?? (value as SetValue)?.Items ?? []))
+        ListValue or SetValue or ArrayValue => ((IEnumerable<Value>)((value as ListValue)?.Items ?? (value as SetValue)?.Items ?? (value as ArrayValue)?.Items ?? []))
             .OfType<RefValue>().Where(static r => !r.IsNone).Select(static r => r.Target),
+        BagValue bag => bag.Entries.Select(static pair => pair.Value).OfType<RefValue>().Where(static r => !r.IsNone).Select(static r => r.Target),
         _ => [],
     };
 

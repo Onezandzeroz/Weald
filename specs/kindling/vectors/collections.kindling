@@ -1,0 +1,41 @@
+pack hearth.trays
+
+ember Tray {
+  event stock
+  event receive(number: Int)
+
+  state items: List(Int) (max: 64) = []
+  state locks: Array(Int) = [1, 2]
+  state prices: Dictionary(String, Float) (max: 16, bytes: 1024) = {"bolt": 0.5, "nut": 0.25}
+  state loot: Bag(String)
+
+  on receive(number) ->
+    {
+    items := add(items, number)
+    }
+  on stock ->
+    {
+    loot := add(loot, "sword")
+    loot := add(loot, "sword")
+    prices := setKey(prices, "bolt", 0.75)
+    prices := removeKey(prices, "nut")
+    }
+
+  fun tally(xs: List(Int)) {
+    var sum: Int = 0
+    foreach x in xs {
+    sum := sum + x
+    }
+    return sum
+    }
+
+  test "a list takes its add and a foreach walks it" {
+    given items = [3, 4]
+    when receive(5)
+    expect count(items) == 3, pick(items, 2) == 5, tally(items) == 12
+  }
+  test "a dictionary settles per key and a bag keeps equal items apart" {
+    when stock()
+    expect getKey(prices, "bolt") == 0.75, not contains(prices, "nut"), count(loot) == 2
+  }
+}

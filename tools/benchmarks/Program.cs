@@ -318,6 +318,60 @@ public static class Program
         outfitWorld.Commit(new ProvideContext(outfitBody, "outfit.accent", new ColorValue(0, 0, 1, 1)), outfitMaker.Id, LayerId.Session);
         Count("evaluations in a rebind tick (one per reader expected)", outfitLoop.Step().Evaluations);
 
+        // 13. Collections: a body's add lands as one item change whatever the list's length. The built-in
+        // gives a new value, so the add copies the list; the front door plans the whole value again; and
+        // the chronicle keeps that whole value before and after, which sets the run counts here.
+        foreach (var size in new[] { 8, 64 })
+        {
+            var trayProgram = EmberCompiler.Compile($$"""
+                pack hearth.trays
+
+                ember Tray {
+                  state items: List(Int) = [{{string.Join(", ", Enumerable.Range(1, size))}}]
+                  event receive(number: Int)
+                  event take
+                  on receive(number) -> items := add(items, number)
+                  on take -> items := removeAt(items, 0)
+                }
+                """);
+            if (trayProgram.IsError)
+            {
+                throw new InvalidOperationException(trayProgram.Error.ToString());
+            }
+
+            var trayWorld = World.Create();
+            var trayMaker = Resident.Human("Mira", Role.Maker);
+            trayWorld.Join(trayMaker);
+            var trayLoop = new TickLoop(trayWorld, new ReactiveGraph());
+            var trayRuntime = new EmberRuntime(trayLoop);
+            var trayEntity = trayWorld.Commit(new AddEntity(trayWorld.Root, Name: "Tray"), trayMaker.Id, LayerId.Session).Value.CreatedEntities[0];
+            var tray = trayRuntime.Attach(trayProgram.Value, trayEntity, trayMaker.Id).Value.Component;
+            trayLoop.Step();
+            var runs = quick ? 60 : 150;
+            var handled = Bench($"one tick with a handler run: add to a list of {size}, or remove its first", runs, n =>
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    trayRuntime.Raise(tray, "receive", [Slot.Of(7L)]);
+                    trayLoop.Step();
+                    trayRuntime.Raise(tray, "take", default);
+                    trayLoop.Step();
+                }
+            });
+            Count($"us per handler run on a list of {size}, with its tick (add or remove)", handled / 2_000.0);
+
+            var trayField = trayProgram.Value.FieldIds["items"];
+            var landed = Bench($"World.Commit, one item change on a list of {size}", runs, n =>
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    trayWorld.Commit(new AppendItem(tray, trayField, new IntValue(7)), trayMaker.Id, LayerId.Session);
+                    trayWorld.Commit(new RemoveItemAt(tray, trayField, 0), trayMaker.Id, LayerId.Session);
+                }
+            });
+            Count($"us per item change on a list of {size}, through the front door", landed / 2_000.0);
+        }
+
         Console.WriteLine();
         Console.WriteLine("Numbers are from this machine only. No charter target is claimed met by them.");
         return 0;

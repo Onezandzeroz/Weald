@@ -178,6 +178,22 @@ public sealed class ExpressionChecker
     /// </summary>
     private Result<TExpr> Typed(Expr expr, FieldType type)
     {
+        // A list or dictionary literal is built at the type of the place it is written.
+        if (expr is ListExpr && type.Kind is FieldKind.List or FieldKind.Array)
+        {
+            return ListLiteral((ListExpr)expr, type);
+        }
+
+        if (expr is MapExpr && type.Kind == FieldKind.Map)
+        {
+            return MapLiteral((MapExpr)expr, type);
+        }
+
+        if (expr is ListExpr && type.Kind == FieldKind.Bag)
+        {
+            return Result<TExpr>.Fail(Fail("A bag has no literal: its ids are minted as items are added. Declare it with no default for an empty bag.", expr.At, "no literal", "[]"));
+        }
+
         var visited = Visit(expr, sampled: false);
         if (visited.IsError)
         {
@@ -348,6 +364,11 @@ public sealed class ExpressionChecker
                     : Result<TExpr>.Fail(Fail($"The branches of a conditional are a {TypeCatalog.NameOf(then.Value.Type)} and a {TypeCatalog.NameOf(otherwise.Value.Type)}.", conditional.At, "one type for both branches", "two types"));
             }
 
+            case ListExpr list:
+                return ListLiteral(list, null);
+            case MapExpr map:
+                return MapLiteral(map, null);
+
             case UseExpr use:
             {
                 // A use is typed by the place it is written, which is why it is returned open until something shows its type.
@@ -364,6 +385,133 @@ public sealed class ExpressionChecker
                 return Result<TExpr>.Fail(Fail($"A {expr.GetType().Name} is not an expression.", expr.At, "an expression", Syntax.Print(expr)));
         }
     }
+
+    /// <summary>
+    /// Checks a list literal. Written where a list or an array is wanted, its items take that type's
+    /// element type; otherwise the items show it: they are of one type, with Ints and Floats read as
+    /// Floats. A literal of constants only is one constant, so a param may default to it.
+    /// </summary>
+    private Result<TExpr> ListLiteral(ListExpr list, FieldType? asType)
+    {
+        var at = Source.Of(list.At);
+        var items = new List<TExpr>(list.Items.Count);
+        foreach (var item in list.Items)
+        {
+            var checkedItem = asType?.Element is { } element ? Typed(item, element) : Visit(item, sampled: false);
+            if (checkedItem.IsError)
+            {
+                return checkedItem;
+            }
+
+            items.Add(checkedItem.Value);
+        }
+
+        if (asType is { } known)
+        {
+            return Fold(items, known, at);
+        }
+
+        if (items.Count == 0)
+        {
+            return LiteralWithoutType("An empty list literal is written where a list or an array is declared, which shows its items' type.", "a place with a list or array type", "[]", list.At, at, unknown => new TListLit([], unknown, at));
+        }
+
+        var unified = Unified(items.Select(static item => item.Type).ToArray(), list.Items[0].At, "a list literal");
+        return unified.IsError ? Result<TExpr>.Fail(unified.Error!) : Fold(Widened(items, unified.Value), FieldType.ListOf(unified.Value), at);
+    }
+
+    /// <summary>Checks a dictionary literal: string keys that differ, and values that take the place's element type or show it.</summary>
+    private Result<TExpr> MapLiteral(MapExpr map, FieldType? asType)
+    {
+        var at = Source.Of(map.At);
+        if (asType is { Key: { } keyType } && keyType != FieldType.String)
+        {
+            return Result<TExpr>.Fail(Fail("A dictionary literal keys its values with strings, and this dictionary's keys are " + TypeCatalog.NameOf(keyType) + ".", map.At, "String keys", TypeCatalog.NameOf(keyType)));
+        }
+
+        if (map.Entries.Select(static entry => entry.Key).Distinct(StringComparer.Ordinal).Count() != map.Entries.Count)
+        {
+            return Result<TExpr>.Fail(Fail("A dictionary literal keys each value once.", map.At, "keys that differ", string.Join(", ", map.Entries.Select(static entry => entry.Key))));
+        }
+
+        var entries = new List<(string Key, TExpr Value)>(map.Entries.Count);
+        foreach (var (key, expression) in map.Entries)
+        {
+            var value = asType?.Element is { } element ? Typed(expression, element) : Visit(expression, sampled: false);
+            if (value.IsError)
+            {
+                return value;
+            }
+
+            entries.Add((key, value.Value));
+        }
+
+        if (asType is { } known)
+        {
+            return FoldMap(entries, known, at);
+        }
+
+        if (entries.Count == 0)
+        {
+            return LiteralWithoutType("An empty dictionary literal is written where a dictionary is declared, which shows its values' type.", "a place with a dictionary type", "{}", map.At, at, unknown => new TMapLit([], unknown, at));
+        }
+
+        var unified = Unified(entries.Select(static entry => entry.Value.Type).ToArray(), map.Entries[0].Value.At, "a dictionary literal");
+        return unified.IsError
+            ? Result<TExpr>.Fail(unified.Error!)
+            : FoldMap(entries.Select(entry => (entry.Key, Widened([entry.Value], unified.Value)[0])).ToList(), FieldType.MapOf(FieldType.String, unified.Value), at);
+    }
+
+    /// <summary>A literal written where nothing shows its type: open while the parameters are still being found, a fault once they are.</summary>
+    private Result<TExpr> LiteralWithoutType(string message, string expected, string found, Hearth.Kindling.Span at, SourceSpan source, Func<FieldType, TExpr> open) =>
+        Inferring ? open(TypeCatalog.Unknown) : Result<TExpr>.Fail(Fail(message, at, expected, found));
+
+    /// <summary>
+    /// The one type a literal's items share, with Ints and Floats read as Floats. A type still
+    /// unknown gives Unknown, which the inference passes resolve; a fault names the first two that differ.
+    /// </summary>
+    private static Result<FieldType> Unified(FieldType[] types, Hearth.Kindling.Span firstAt, string what)
+    {
+        if (types.Any(static type => type == TypeCatalog.Unknown))
+        {
+            return TypeCatalog.Unknown;
+        }
+
+        var distinct = types.Distinct().ToArray();
+        if (distinct.Length == 1)
+        {
+            return distinct[0];
+        }
+
+        if (distinct.All(static type => type.Kind is FieldKind.Int or FieldKind.Float))
+        {
+            return FieldType.Float;
+        }
+
+        var other = types.First(type => type != types[0]);
+        return Result<FieldType>.Fail(Fail($"The items of {what} are of one type, and these are a {TypeCatalog.NameOf(types[0])} and a {TypeCatalog.NameOf(other)}.", firstAt, TypeCatalog.NameOf(types[0]), TypeCatalog.NameOf(other)));
+    }
+
+    /// <summary>Ints where Floats belong, converted.</summary>
+    private static List<TExpr> Widened(List<TExpr> items, FieldType shown) => shown == FieldType.Float
+        ? items.Select(static item => item.Type.Kind == FieldKind.Int && Convert(item, FieldType.Float) is { } converted ? converted : item).ToList()
+        : items;
+
+    /// <summary>A literal of constants only is one constant, so a param may default to it; any other is built where it is evaluated.</summary>
+    private static TExpr Fold(IReadOnlyList<TExpr> items, FieldType type, SourceSpan at)
+    {
+        if (items.All(static item => item is TConst))
+        {
+            var values = items.Select(static item => ((TConst)item).Value).ToArray();
+            return new TConst(type.Kind == FieldKind.Array ? new ArrayValue(values) : new ListValue(values), type, at);
+        }
+
+        return new TListLit(items, type, at);
+    }
+
+    private static TExpr FoldMap(List<(string Key, TExpr Value)> entries, FieldType type, SourceSpan at) => entries.All(static entry => entry.Value is TConst)
+        ? new TConst(new MapValue(entries.Select(static entry => new KeyValuePair<string, Value>(entry.Key, ((TConst)entry.Value).Value))), type, at)
+        : new TMapLit(entries, type, at);
 
     private Result<TExpr> Binary(BinaryExpr binary, bool sampled)
     {
@@ -568,6 +716,134 @@ public sealed class ExpressionChecker
                     : Result<TExpr>.Fail(Fail($"`log` takes a String, and this is a {TypeCatalog.NameOf(message.Value.Type)}.", call.Args[0].At, "a String", TypeCatalog.NameOf(message.Value.Type)));
             }
 
+            case "count" or "clear" when arity == 1:
+            {
+                var collection = Visit(call.Args[0], sampled);
+                if (collection.IsError)
+                {
+                    return collection;
+                }
+
+                if (!collection.Value.Type.IsCollection)
+                {
+                    return Result<TExpr>.Fail(Fail($"`{name}` takes a collection, and this is a {TypeCatalog.NameOf(collection.Value.Type)}.", call.Args[0].At, "a collection", TypeCatalog.NameOf(collection.Value.Type)));
+                }
+
+                return name == "count"
+                    ? new TCall(BuiltIn.Count, [collection.Value], FieldType.Int, Source.Of(call.At))
+                    : new TCall(BuiltIn.Clear, [collection.Value], collection.Value.Type, Source.Of(call.At));
+            }
+
+            case "contains" or "indexOf" or "remove" or "add" when arity == 2:
+            {
+                var collection = Visit(call.Args[0], sampled);
+                if (collection.IsError)
+                {
+                    return collection;
+                }
+
+                var type = collection.Value.Type;
+                var sequential = type.Kind is FieldKind.List or FieldKind.Array or FieldKind.Set;
+                var keyed = type.Kind is FieldKind.Map or FieldKind.Bag;
+                var takes = name switch
+                {
+                    "contains" => sequential || keyed,
+                    "add" => sequential || type.Kind == FieldKind.Bag,
+                    _ => sequential,
+                };
+                if (!takes)
+                {
+                    var wanted = name == "contains" ? "a collection" : name == "add" ? "a list, an array, a set or a bag; a dictionary takes setKey" : "a list, an array or a set";
+                    return Result<TExpr>.Fail(Fail($"`{name}` takes {wanted}, and this is a {TypeCatalog.NameOf(type)}.", call.Args[0].At, wanted, TypeCatalog.NameOf(type)));
+                }
+
+                var item = CheckArgument(call.Args[1], name == "contains" && keyed ? FieldType.String : type.Element!);
+                if (item.IsError)
+                {
+                    return item;
+                }
+
+                var (operation, returns) = name switch
+                {
+                    "contains" => (BuiltIn.Contains, FieldType.Bool),
+                    "indexOf" => (BuiltIn.IndexOf, FieldType.Int),
+                    "add" => (BuiltIn.Add, type),
+                    _ => (BuiltIn.Remove, type),
+                };
+                return new TCall(operation, [collection.Value, item.Value], returns, Source.Of(call.At));
+            }
+
+            case "pick" or "removeAt" or "getKey" or "removeKey" when arity == 2:
+            {
+                var collection = Visit(call.Args[0], sampled);
+                if (collection.IsError)
+                {
+                    return collection;
+                }
+
+                var type = collection.Value.Type;
+                var sequential = type.Kind is FieldKind.List or FieldKind.Array or FieldKind.Set;
+                var keyed = type.Kind is FieldKind.Map or FieldKind.Bag;
+                var fits = name switch
+                {
+                    "pick" => type.IsCollection,
+                    "removeAt" => sequential,
+                    _ => keyed,
+                };
+                if (!fits)
+                {
+                    var wanted = name == "pick" ? "a collection" : name == "removeAt" ? "a list or an array" : "a dictionary or a bag";
+                    return Result<TExpr>.Fail(Fail($"`{name}` takes {wanted}, and this is a {TypeCatalog.NameOf(type)}.", call.Args[0].At, wanted, TypeCatalog.NameOf(type)));
+                }
+
+                var second = CheckArgument(call.Args[1], keyed && name != "pick" ? FieldType.String : FieldType.Int);
+                if (second.IsError)
+                {
+                    return second;
+                }
+
+                var (operation, returns) = name switch
+                {
+                    "pick" => (BuiltIn.Pick, sequential ? type.Element! : FieldType.String),
+                    "getKey" => (BuiltIn.GetKey, type.Element!),
+                    "removeKey" => (BuiltIn.RemoveKey, type),
+                    _ => (BuiltIn.RemoveAt, type),
+                };
+                return new TCall(operation, [collection.Value, second.Value], returns, Source.Of(call.At));
+            }
+
+            case "setKey" or "insertAt" or "setAt" when arity == 3:
+            {
+                var collection = Visit(call.Args[0], sampled);
+                if (collection.IsError)
+                {
+                    return collection;
+                }
+
+                var type = collection.Value.Type;
+                var keyed = name == "setKey" && type.Kind is FieldKind.Map or FieldKind.Bag;
+                var indexed = name != "setKey" && type.Kind is FieldKind.List or FieldKind.Array;
+                if (!keyed && !indexed)
+                {
+                    var wanted = keyed || name == "setKey" ? "a dictionary or a bag" : "a list or an array";
+                    return Result<TExpr>.Fail(Fail($"`{name}` takes {wanted}, and this is a {TypeCatalog.NameOf(type)}.", call.Args[0].At, wanted, TypeCatalog.NameOf(type)));
+                }
+
+                var second = CheckArgument(call.Args[1], keyed ? FieldType.String : FieldType.Int);
+                if (second.IsError)
+                {
+                    return second;
+                }
+
+                var value = CheckArgument(call.Args[2], type.Element!);
+                if (value.IsError)
+                {
+                    return value;
+                }
+
+                return new TCall(name switch { "setKey" => BuiltIn.SetKey, "insertAt" => BuiltIn.InsertAt, _ => BuiltIn.SetAt }, [collection.Value, second.Value, value.Value], type, Source.Of(call.At));
+            }
+
             default:
                 // A function of the Ember, called for its value.
                 if (_scope is not null && _scope.Functions.TryGetValue(name, out var function))
@@ -582,7 +858,8 @@ public sealed class ExpressionChecker
                         : CallFunction(call, function);
                 }
 
-                var builtin = name is "smooth" or "previous" or "delay" or "sample" or "abs" or "floor" or "ceil" or "round" or "sqrt" or "min" or "max" or "clamp" or "lerp" or "now" or "vec" or "color" or "log" or "advance";
+                var builtin = name is "smooth" or "previous" or "delay" or "sample" or "abs" or "floor" or "ceil" or "round" or "sqrt" or "min" or "max" or "clamp" or "lerp" or "now" or "vec" or "color" or "log" or "advance"
+                    or "count" or "clear" or "contains" or "indexOf" or "remove" or "add" or "pick" or "removeAt" or "getKey" or "removeKey" or "setKey" or "insertAt" or "setAt";
                 return Result<TExpr>.Fail(Fail(builtin && name != "advance"
                     ? $"`{name}` takes {ArgumentsOf(name)} argument(s), not {arity}."
                     : name == "advance"
@@ -761,8 +1038,9 @@ public sealed class ExpressionChecker
     private static string ArgumentsOf(string name) => name switch
     {
         "smooth" or "delay" => "two",
-        "previous" or "sample" or "abs" or "floor" or "ceil" or "round" or "sqrt" => "one",
-        "min" or "max" => "two",
+        "previous" or "sample" or "abs" or "floor" or "ceil" or "round" or "sqrt" or "count" or "clear" => "one",
+        "min" or "max" or "contains" or "indexOf" or "remove" or "add" or "pick" or "removeAt" or "getKey" or "removeKey" => "two",
+        "setKey" or "insertAt" or "setAt" => "three",
         "clamp" or "lerp" or "vec" => "three",
         "now" => "no",
         _ => "four",

@@ -317,6 +317,36 @@ public class SyntaxTests
         Assert.Equal(printed, Printer.Print(Parser.Parse(printed).Value));
     }
 
+    [Fact]
+    public void Collection_literals_and_a_budget_parse_and_print()
+    {
+        var source = File.ReadAllText(Path.Combine(Vectors, "collections.kindling"));
+        var parsed = Parser.Parse(source);
+        Assert.True(parsed.IsOk, parsed.ToString());
+        var tray = parsed.Value.Embers[0];
+
+        Assert.Equal(new Budget(64, null), tray.States.Single(static s => s.Name == "items").Budget);
+        Assert.Equal(new Budget(16, 1024), tray.States.Single(static s => s.Name == "prices").Budget);
+        Assert.Null(tray.States.Single(static s => s.Name == "locks").Budget);
+
+        Assert.Equal("[1, 2, 3]", Syntax.Print(Syntax.ParseExpression("[1, 2, 3]", new Span(1, 1)).Value));
+        Assert.Equal("{\"a\": 1, \"b\": [2]}", Syntax.Print(Syntax.ParseExpression("{\"a\": 1, \"b\": [2]}", new Span(1, 1)).Value));
+
+        var printed = Printer.Print(parsed.Value);
+        Assert.Equal(source, printed);
+        Assert.Equal(source, Printer.Print(Parser.Parse(printed).Value));
+
+        var attributes = Parser.Parse("pack hearth.x\n\nember E {\n  state xs: List(Int) (sync: owner, max: 4, bytes: 256) = []\n}\n");
+        Assert.True(attributes.IsOk, attributes.ToString());
+        Assert.Contains("state xs: List(Int) (sync: owner, max: 4, bytes: 256) = []", Printer.Print(attributes.Value));
+
+        var bad = Parser.Parse("pack hearth.x\n\nember E {\n  state xs: List(Int) (most: 4) = []\n}\n");
+        Assert.True(bad.IsError);
+
+        var keyless = Syntax.ParseExpression("{1: 2}", new Span(1, 1));
+        Assert.True(keyless.IsError);
+    }
+
     private static string FindRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

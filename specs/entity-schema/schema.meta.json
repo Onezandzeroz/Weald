@@ -41,7 +41,9 @@
         "replication": { "enum": ["none", "lww", "keeper", "append", "sequence", "stream"], "default": "none", "description": "none: local to each client. lww, keeper, append, sequence: reliable content channel with that conflict rule. stream: the lossy channel, latest wins." },
         "unit": { "type": "string" },
         "hint": { "type": "string" },
-        "relation": { "$ref": "#/$defs/relation" }
+        "relation": { "$ref": "#/$defs/relation" },
+        "maxElements": { "type": "integer", "minimum": 1, "description": "The most items a collection field may hold. Absent is no budget. A write over it fails with BudgetExceeded and lands nothing." },
+        "maxBytes": { "type": "integer", "minimum": 1, "description": "The most bytes the field's value may take, in the kernel's count: fixed sizes for scalars, UTF-8 lengths for text, eight bytes of overhead per collection and per keyed entry. Absent is no budget." }
       }
     },
     "relation": {

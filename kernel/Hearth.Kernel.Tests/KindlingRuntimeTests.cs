@@ -7,6 +7,7 @@ using Hearth.Kernel.Values;
 using Hearth.Kernel.Vm;
 using Machine = Hearth.Kernel.Vm.Vm;
 using Xunit;
+using static Hearth.Kernel.Tests.EmberRig;
 
 namespace Hearth.Kernel.Tests;
 
@@ -14,64 +15,6 @@ namespace Hearth.Kernel.Tests;
 public class KindlingRuntimeTests
 {
     private static string Vectors => Path.Combine(TestRepo.Root, "specs", "kindling", "vectors");
-
-    private sealed record Rig(World World, Resident Actor, Entity Subject, TickLoop Loop, EmberRuntime Runtime, EmberInstance Instance, CompiledEmber Program);
-
-    /// <summary>A world with one entity, and the Ember attached to it. A sibling with one event is put there first when one is named.</summary>
-    private static Rig RigFor(string source, WorldPolicy? policy = null, (string ShortName, string Event, (string Name, string Type)? Parameter)? sibling = null, Role role = Role.Maker)
-    {
-        var world = World.Create(policy: policy);
-        var actor = Resident.Human("Mira", role);
-        world.Join(actor);
-        var loop = new TickLoop(world, new ReactiveGraph());
-        var runtime = new EmberRuntime(loop);
-        var subject = world.Commit(new AddEntity(world.Root, Name: "Subject"), ResidentId.System, LayerId.Session).Value.CreatedEntities[0];
-
-        if (sibling is { } needed)
-        {
-            var schema = $"hearth.test.{needed.ShortName}";
-            var registered = world.Schemas.Register(new Schemas.Schema
-            {
-                Name = schema,
-                Major = 1,
-                Minor = 0,
-                Fields = [],
-                Events = [new Schemas.PortDef { Id = 1, Name = needed.Event, Params = needed.Parameter is { } p ? new Dictionary<string, string> { [p.Name] = p.Type } : new Dictionary<string, string>() }],
-            });
-            Assert.True(registered.IsOk, registered.IsError ? registered.Error.ToString() : "ok");
-            var added = world.Commit(new AddComponent(subject, schema, 1), ResidentId.System, LayerId.Session);
-            Assert.True(added.IsOk, added.ToString());
-        }
-
-        var compiled = EmberCompiler.Compile(source);
-        Assert.True(compiled.IsOk, compiled.IsError ? compiled.Error.ToString() : "ok");
-        var attached = runtime.Attach(compiled.Value, subject, actor.Id);
-        Assert.True(attached.IsOk, attached.IsError ? attached.Error.ToString() : "ok");
-        return new Rig(world, actor, world.GetEntity(subject)!, loop, runtime, attached.Value, compiled.Value);
-    }
-
-    /// <summary>Runs the loop for a number of ticks. The loop's Run is lazy, so it is enumerated here.</summary>
-    private static void Ticks(Rig rig, int count)
-    {
-        foreach (var _ in rig.Loop.Run(count))
-        {
-        }
-    }
-
-    private static Value? Field(Rig rig, string name) => rig.World.GetComponent(rig.Instance.Component)?.Fields.Get(rig.Instance.Program.FieldIds[name]);
-
-    private static void Set(Rig rig, string name, Value value) =>
-        Assert.True(rig.World.Commit(new SetField(rig.Instance.Component, rig.Instance.Program.FieldIds[name], value), rig.Actor.Id, LayerId.Session).IsOk);
-
-    /// <summary>Raises one of the Ember's own events and runs one tick, which is when its handlers run and their writes land.</summary>
-    private static void Raise(Rig rig, string eventName, params Slot[] arguments)
-    {
-        rig.Runtime.Raise(rig.Instance.Component, eventName, arguments);
-        rig.Loop.Step();
-    }
-
-    private static IReadOnlyList<string> Notices(Rig rig) =>
-        [.. rig.World.Chronicle.Since(0).Where(static e => e.Kind == OpKind.Notice).Select(static e => e.Note ?? string.Empty)];
 
     // ------------------------------------------------------------------ the reference
 

@@ -28,6 +28,11 @@ public enum SlotKind : byte
 
     /// <summary>An error caught by a recover block. The slot holds the kernel's error.</summary>
     Error,
+
+    /// <summary>An array or a bag: a compound kind, held as the kernel's value. Appended so no kind's number moves.</summary>
+    Array,
+
+    Bag,
 }
 
 /// <summary>
@@ -124,6 +129,8 @@ public struct Slot
         FieldKind.List => SlotKind.List,
         FieldKind.Map => SlotKind.Map,
         FieldKind.Set => SlotKind.Set,
+        FieldKind.Array => SlotKind.Array,
+        FieldKind.Bag => SlotKind.Bag,
         _ => SlotKind.Raw,
     };
 

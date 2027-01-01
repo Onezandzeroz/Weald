@@ -37,6 +37,19 @@ public static class BuiltIns
         new("color", [("r", "Float"), ("g", "Float"), ("b", "Float"), ("a", "Float")], "Color", "A colour from its components, each from 0 to 1.", false),
         new("log", [("message", "String")], "nothing", "A line in the host's log and the chronicle.", false),
         new("advance", [("by", "Duration")], "nothing", "In a test's when step only: runs the tick loop for by.", false),
+        new("count", [("c", "collection")], "Int", "How many items a list, an array or a set holds, or how many keys a dictionary or a bag holds.", false),
+        new("contains", [("c", "collection"), ("x", "the item type of c, or a key")], "Bool", "Whether a list, an array or a set holds an item equal to x, or a dictionary or a bag holds the key x.", false),
+        new("pick", [("c", "collection"), ("i", "Int")], "the item type of c, or a key", "The item of a list, an array or a set at i, or the i-th key of a dictionary or a bag in key order. An index outside is a typed error.", false),
+        new("getKey", [("c", "Dictionary or Bag"), ("k", "String")], "the item type of c", "The value under a key. A key that is not there is a typed error.", false),
+        new("setKey", [("c", "Dictionary or Bag"), ("k", "String"), ("v", "the item type of c")], "the type of c", "The collection with the value under the key, added or replaced.", false),
+        new("removeKey", [("c", "Dictionary or Bag"), ("k", "String")], "the type of c", "The collection without the key. A key that is not there is no change.", false),
+        new("indexOf", [("c", "List, Array or a set"), ("x", "the item type of c")], "Int", "The first index of an item equal to x, or -1.", false),
+        new("add", [("c", "List, Array, Bag or a set"), ("x", "the item type of c")], "the type of c", "The collection with the item added at the end. A bag mints an id for the item, so equal items stay distinct.", false),
+        new("insertAt", [("c", "List or Array"), ("i", "Int"), ("x", "the item type of c")], "the type of c", "The collection with the item inserted at i.", false),
+        new("setAt", [("c", "List or Array"), ("i", "Int"), ("x", "the item type of c")], "the type of c", "The collection with the item at i replaced.", false),
+        new("removeAt", [("c", "List or Array"), ("i", "Int")], "the type of c", "The collection without the item at i.", false),
+        new("remove", [("c", "List, Array or a set"), ("x", "the item type of c")], "the type of c", "The collection without the first item equal to x, or unchanged when there is none.", false),
+        new("clear", [("c", "collection")], "the type of c", "The collection empty.", false),
     ];
 
     /// <summary>The catalogue as the schema pack prints it: the names, then the type catalogue.</summary>

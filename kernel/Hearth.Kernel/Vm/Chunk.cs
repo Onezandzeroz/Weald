@@ -128,6 +128,26 @@ public enum BuiltIn : byte
 
     /// <summary>Joins two strings.</summary>
     Concat,
+
+    /// <summary>Builds a list, an array or a dictionary from B items on the stack. The dictionary form takes B key and value pairs.</summary>
+    MakeList,
+    MakeArray,
+    MakeMap,
+
+    /// <summary>The collection operations. Each reads its collection first and gives a new collection where it changes one.</summary>
+    Count,
+    Contains,
+    Pick,
+    GetKey,
+    SetKey,
+    IndexOf,
+    Add,
+    InsertAt,
+    SetAt,
+    RemoveAt,
+    Remove,
+    RemoveKey,
+    Clear,
 }
 
 public readonly record struct Instruction(OpCode Code, int A, int B);
@@ -175,6 +195,12 @@ public interface IEmberHost
 
     /// <summary>Emits one of the Ember's events with its arguments.</summary>
     void Emit(int port, ReadOnlySpan<Slot> arguments);
+
+    /// <summary>
+    /// An id no other writer mints, for an item added to a bag. The Ember's own count makes its ids
+    /// repeat exactly on replay; a host with none of its own mints a random one.
+    /// </summary>
+    string MintId() => Guid.NewGuid().ToString("N");
 }
 
 /// <summary>
@@ -189,6 +215,9 @@ public sealed class Frame
 
     /// <summary>The Ember's functions, in the order compiled code calls them by number.</summary>
     public required IReadOnlyList<Chunk> Functions { get; init; }
+
+    /// <summary>By a variable's index: the most items a collection variable may hold, or zero for no budget. Null where no variable has one.</summary>
+    public int[]? MaxElements { get; init; }
 
     /// <summary>The runtime of the attached Ember. Null for a chunk that logs nothing, names nobody and emits nothing.</summary>
     public IEmberHost? Host { get; init; }

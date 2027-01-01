@@ -2,7 +2,7 @@
 
 Status: **draft until gate G2**, when it freezes with Protocol v1. Version 0 was normative for
 Phase 0 and settled the structure subset; version 1 adds what Phase 0 kept as text: expressions,
-statements, tests, the type rules and context values. The design reasoning is in
+statements, tests, the type rules, context values and collections. The design reasoning is in
 [`docs/03-architecture/03-behaviour-system.md`](../../docs/03-architecture/03-behaviour-system.md)
 and decision [0004](../../docs/06-decisions/0004-behaviours-as-typed-ports-with-text-duality.md);
 this document is the grammar.
@@ -33,7 +33,7 @@ drift from the others. The graph is generated from the model, never the other wa
 - White space is spaces and tabs and is not significant. **Indentation is not significant**: the
   printer indents two spaces for readers, and the parser ignores it.
 - A newline ends a statement, except inside `( )` and `[ ]`, where it is white space. Inside `{ }`
-  it still separates statements.
+  it still separates statements, except in a dictionary literal, which is written on one line.
 
 ## Grammar
 
@@ -49,20 +49,25 @@ declaration = needs | implements | param | input | output | provide | event
 
 needs       = "needs" , "[" , [ callName , { "," , callName } ] , "]" ;
 implements  = "implements" , ifaceName , { "," , ifaceName } ;
-param       = "param" , ident , ":" , type , [ "=" , expression ] ;
-input       = "input" , ident , ":" , type , [ "=" , expression ] ;
-output      = "output" , ident , ":" , type , [ "=" , expression ] ;
+param       = "param" , ident , ":" , type , [ attributes ] , [ "=" , expression ] ;
+input       = "input" , ident , ":" , type , [ attributes ] , [ "=" , expression ] ;
+output      = "output" , ident , ":" , type , [ attributes ] , [ "=" , expression ] ;
 provide     = "provide" , contextName , ":" , type , "=" , expression ;
-event       = "event" , ident , [ "(" , [ ident , ":" , type , { "," , ident , ":" , type } ] , ")" ] ;
-state       = "state" , ident , ":" , type , [ "(" , "sync" , ":" , syncClass , ")" ] , [ "=" , expression ] ;
+event       = "event" , ident , [ "(" , [ parameter , { "," , parameter } ] , ")" ] ;
+state       = "state" , ident , ":" , type , [ attributes ] , [ "=" , expression ] ;
 signal      = "signal" , ident , ":" , type , "=" , expression ;
 drive       = "drive" , propertyPath , ":=" , expression ;
 handler     = "on" , sourceEvent , [ "(" , ident , ")" ] , [ "when" , expression ] , "->" , body ;
-fun         = "fun" , ident , [ "(" , [ ident , { "," , ident } ] , ")" ] , body ;
+fun         = "fun" , ident , [ "(" , [ parameter , { "," , parameter } ] , ")" ] , body ;
 test        = "test" , string , "{" , { given | when | expect } , "}" ;
 shape       = "shape" , [ "(" , [ ident , { "," , ident } ] , ")" ] , "{" , { shapeLine } , "}" ;
 
-type        = TypeName , { "." , TypeName } ;              (* from the type catalogue below *)
+attributes  = "(" , attribute , { "," , attribute } , ")" ;
+attribute   = "sync" , ":" , syncClass                        (* on a state only *)
+            | "max" , ":" , integer | "bytes" , ":" , integer ;   (* on a collection only *)
+parameter   = ident , [ ":" , type ] ;                        (* untyped: the type of its first use *)
+
+type        = TypeName , [ "(" , type , { "," , type } , ")" ] , { "." , TypeName } ;   (* from the catalogue below; List(Int), Dictionary(String, Float) *)
 syncClass   = "local" | "owner" | "keeper" | "stream" ;
 propertyPath = ident , "." , ident , { "." , ident } ;     (* Component.field, or entity.field *)
 sourceEvent = ( TypeName , "." ) , ident ;                 (* Knock.pressed, or a local event *)
@@ -79,11 +84,13 @@ sum         = product , { ( "+" | "-" ) , product } ;
 product     = unary , { ( "*" | "/" | "%" ) , unary } ;
 unary       = "-" , unary | postfix ;
 postfix     = primary , { "." , ident , [ "(" , [ arguments ] , ")" ] } ;   (* x.y and x.y(z) *)
-primary     = literal | "none" | "use" , contextName
+primary     = literal | "none" | "use" , contextName | list | dictionary
             | ident , [ "(" , [ arguments ] , ")" ]                       (* a name, a function, an event *)
             | TypeName , "." , ident , [ "(" , [ arguments ] , ")" ]       (* Component.field, Type.event *)
             | "(" , expression , ")" ;
 literal     = number , [ unit ] | string | colour | "true" | "false" ;
+list        = "[" , [ expression , { "," , expression } ] , "]" ;                 (* a list or an array literal *)
+dictionary  = "{" , [ string , ":" , expression , { "," , string , ":" , expression } ] , "}" ;   (* string keys, on one line *)
 number      = digits , [ "." , digits ] , [ ( "e" | "E" ) , [ "+" | "-" ] , digits ] ;
 unit        = "deg" | "rad" | "s" | "ms" ;
 arguments   = expression , { "," , expression } ;
@@ -99,7 +106,7 @@ while       = "while" , expression , block ;
 foreach     = "foreach" , ident , "in" , expression , block ;
 try         = "try" , block , "recover" , "(" , ident , ")" , block ;
 return      = "return" , [ expression ] ;
-declare     = "var" , ident , [ ":" , type ] , ( ":=" | "=" ) , expression ;   (* a local of the body: typed by its value, or as written *)
+declare     = "var" , ident , [ ":" , type ] , ":=" , expression ;   (* a local of the body: typed by its value, or as written when the type is there, where "=" is also taken *)
 write       = lvalue , ":=" , expression ;
 call        = ( ident | propertyPath ) , "(" , [ arguments ] , ")" ;
 lvalue      = ident | propertyPath ;                        (* state, an output, a local, or status *)
@@ -120,6 +127,7 @@ expect      = "expect" , expression , { "," , expression } ; (* an expression, o
 | `provide` | A context value the Ember gives to what hangs under its entity. Derived like an output, posted to the entity whenever it changes. |
 | `event` | An event port with the named parameters. |
 | `state` | A field with the sync class as its replication policy: `local` none, `owner` lww, `keeper` keeper, `stream` stream. Default `local`. |
+| `(max: N, bytes: M)` | The budget of a declared collection, as the collections section describes. On any other value it is an error. |
 | `signal` | Derived. Not stored, not replicated. A node in the reactive graph. |
 | `drive` | A declaration that this Ember writes one property. The only way logic writes a property. |
 | `on` | A handler: a source event, an optional guard, and a body. |
@@ -159,7 +167,7 @@ Ember attaches, and is left at zero when nothing provides the name then. The des
 
 ## Types with units
 
-The type catalogue is the schema's field types plus two Kindling names:
+The type catalogue is the schema's field types, two Kindling names, and four collections that each take an element type:
 
 | Kindling | Schema type | Notes |
 |---|---|---|
@@ -174,6 +182,10 @@ The type catalogue is the schema's field types plus two Kindling names:
 | `Duration` | `duration` | seconds; written `0.6 s` or `120 ms` |
 | `Time` | `time` | seconds since the session started |
 | `Resident` | `ref(resident)` | a human or an agent in the session; `none` allowed |
+| `List(T)` | `list(T)` | Items in order. Merges per item. |
+| `Array(T)` | `array(T)` | Items in order, written whole. Merges as a whole. |
+| `Dictionary(String, T)` | `map(string, T)` | String keys. Merges per key. |
+| `Bag(T)` | `bag(T)` | Items, each under an id minted as it is added, so equal items stay distinct. Merges per item. |
 
 A type is **numeric** if it is `Int`, `Float`, `Angle`, `Duration` or `Time`. A **unit type** is
 `Angle`, `Duration` or `Time`: a `Float` that carries what it measures. Arithmetic is checked at
@@ -205,6 +217,52 @@ compile time.
 
 An `Int` goes wherever a `Float` is wanted: `smooth(open ? 1 : 0, openTime)` passes an `Int`
 expression where `smooth` reads a `Float`, and `param brightness: Float = 1` is well formed.
+
+## Collections
+
+A list literal is `[1, 2, 3]` and a dictionary literal is `{"bolt": 0.5, "nut": 0.25}`. A literal
+is typed by the place it is written: in `state items: List(Int) = [1, 2]` the items are `Int`s,
+and an `Int` item where a `Float` element is declared is converted, as anywhere else. Where no
+place types it, as a local's first value, the items show the type and must be of one kind, with
+`Int`s and `Float`s read as `Float`s: `var mixed := [1, "two"]` is an error naming both. An empty
+literal is written where the type is declared, and is an error elsewhere: `var empty := []` names
+nothing. A dictionary literal keys each value once, with strings. **A bag has no literal**: its
+ids are minted as items are added, so it is declared with no default for an empty bag and grows
+through `add`.
+
+Each collection merges as it declares, so two writers to one field both land:
+
+| Collection | An item change | Two writers |
+|---|---|---|
+| `List` | an item appended, inserted, replaced or removed at an index | each other's appends land one after the other; a replaced or removed item is the last write at that index |
+| `Dictionary` | a key set or removed | each key settles by its last editor, and a key removed by both is gone |
+| `Bag` | an item set or removed under its id | each other's items land, under their own ids |
+| `Array` | none: it is written whole | the last writer wins |
+
+A handler's write to a list, a dictionary or a bag lands through the front door as the changes to
+its items, taken against the value the body read, so another writer's changes in the same tick
+land too. An output or a drive is the value derived from what it reads: it replaces whatever else
+landed in its field. The merge holds within a layer now; carrying it across the wire comes with
+replication v1.
+
+**A bag's ids** are minted by the writer that adds the item: an Ember mints `{component}#{n}` from
+its own count, so its ids repeat exactly on a replay, and no two writers mint the same one. Two
+equal items in one bag are two entries.
+
+**A budget** is declared on any collection, `(max: 64)` for the most items and `(bytes: 1024)`
+for the most bytes in the kernel's count, and either may stand alone. A collection with no declared
+budget takes 1,024 items and 65,536 bytes, and a declared count leaves the byte budget at that
+default. A write over the budget is `BudgetExceeded`, with the budget, the actual count and its
+unit in the details: in a body it lands on the status before anything is written, and at the front
+door the change is refused. The kernel's byte count is eight for a number, one for a `Bool`, a
+string's UTF-8 length, 16 for a colour or a reference, 24 for a vector, 32 for a quaternion, and
+for a collection eight and the count of each item, plus a keyed entry's key.
+
+`foreach x in c` gives the items of a list or an array in order, and the keys of a dictionary in
+entry order or of a bag in id order; `getKey(c, key)` reads the value. `break` and `continue`
+apply to it as to `while`. A function's parameter may name its type instead of taking it from its
+first use, which is how a parameter is read by `foreach` before any use shows what it holds:
+`fun tally(xs: List(Int)) -> Int`. A typed parameter gives its type to each argument.
 
 ## Names
 
@@ -249,6 +307,23 @@ and Forge all read the same list. Version 1 has:
 | `log(message)` | `String` → nothing | A line in the host's log and the chronicle. |
 | `advance(by)` | `Duration` → nothing | In a test's `when` only: runs the tick loop for `by`. In a body it is an error. |
 | `"a" + b` | `String`, `String` → `String` | Joins two strings. |
+| `count(c)` | collection → `Int` | The items of a list, array or bag; the entries of a dictionary. |
+| `contains(c, x)` | collection, an item or a key → `Bool` | Whether the item is there; for a dictionary or a bag, whether the key is. |
+| `pick(c, i)` | collection, `Int` → the element type; `String` for a dictionary or a bag | The item at `i`, or the key at `i` in entry or id order. Outside the collection is a run-time error. |
+| `getKey(c, k)` | dictionary or bag, `String` → the element type | The value under `k`. No such key is a run-time error. |
+| `setKey(c, k, v)` | dictionary or bag, `String`, element → the type of `c` | `c` with `k` set to `v`; a new key goes last. |
+| `removeKey(c, k)` | dictionary or bag, `String` → the type of `c` | `c` without `k`; `c` itself when `k` is not there. |
+| `indexOf(c, x)` | list, array or set, item → `Int` | The first place of `x`, or -1. |
+| `add(c, x)` | list, array, set or bag, item → the type of `c` | `c` with `x` appended. A bag mints an id for `x`. A dictionary takes `setKey`. |
+| `insertAt(c, i, x)` | list or array, `Int`, item → the type of `c` | `c` with `x` at `i`; the count appends. |
+| `setAt(c, i, x)` | list or array, `Int`, item → the type of `c` | `c` with `x` in place of the item at `i`. |
+| `removeAt(c, i)` | list or array, `Int` → the type of `c` | `c` without the item at `i`. |
+| `remove(c, x)` | list, array or set, item → the type of `c` | `c` without its first `x`; `c` itself when `x` is not there. |
+| `clear(c)` | collection → the type of `c` | `c` with nothing in it. |
+
+The collection built-ins give a new value and write nothing: `items := add(items, n)` is the
+whole of the write. An index outside the collection is `ExecutionError` at run time, with the
+index and the count in the message.
 
 The first four are the **delay primitives**: the only reads that let a signal cycle compile.
 `previous`, `delay` and `sample` break a cycle because their reader is not re-evaluated when the
@@ -298,6 +373,20 @@ the line of each.
     and the rest of the Ember runs. It binds when a provider appears.
 16. Nothing runs on a value that is not there. A chunk that reads an unbound use, or a signal
     whose last evaluation failed, fails with a typed error that carries the cause.
+17. A list literal is typed by its place, or by items of one kind. An empty literal outside a
+    declared place is an error, a dictionary literal keys each value once with strings, and a bag
+    has no literal.
+18. A collection built-in takes the kinds it names: `pick` any collection, `getKey`, `setKey` and
+    `removeKey` a dictionary or a bag, `indexOf`, `remove`, `insertAt`, `setAt` and `removeAt` a
+    list or an array, and `add` any of them but a dictionary. Anything else is an error naming
+    both, before the Ember runs.
+19. Each collection merges as it declares: per item for a list, per key for a dictionary, per item
+    under its id for a bag, and as a whole for an array. A handler's write to the first three
+    lands as the changes to its items; an output or a drive is the derived value.
+20. A budget is declared on a collection only. A write over it is `BudgetExceeded` before
+    anything is written.
+21. `foreach` reads a collection with an element type, or a dictionary or a bag for its keys.
+    Anything else is an error at the collection's span.
 
 ## Tests
 
@@ -336,6 +425,10 @@ The printer emits the same bytes for the same model every time. A model is any p
 - Numbers keep the form they were written in. `0.6` does not become `0.600`.
 - A `state` with no sync class prints no `(sync: ...)`. A `param` with no default prints no `=`.
 - An `event` with no parameters prints no `()`.
+- Attributes print in one parenthesised group, in the order `sync`, `max`, `bytes`: `(max: 16,
+  bytes: 1024)`. A declaration with none prints no group.
+- A typed parameter prints `name: Type`, with the type's arguments as it is written:
+  `fun tally(xs: List(Int))`.
 
 Because bodies print verbatim, a version 1 parser reads the same declarations and fills in the
 trees that version 0 kept as text, and every version 0 vector reproduces byte for byte.
@@ -362,6 +455,7 @@ the test suite.
 | `expressions.kindling` | Every operator, literal and precedence rule. |
 | `statements.kindling` | Every statement form. |
 | `context.kindling` | `provide` declarations, a dotted `use` and a dotted `given`, with a test. |
+| `collections.kindling` | List, array, dictionary and bag declarations with literals and budgets, every collection built-in, a typed function parameter and a `foreach`, with tests. |
 | `bad-duplicate.kindling` | A duplicate name: an error naming both lines. |
 | `bad-keyword.kindling` | A keyword used as a value name. |
 | `bad-drive.kindling` | A drive whose target is not a property path. |
@@ -372,9 +466,15 @@ equals the `model` member (or the error equals the `error` member).
 
 ## What is still open
 
-Collection types with declared merge semantics (lists, arrays, dictionaries and bags), bindings
-between Embers, and a pack's members arrive in the rest of Phase 1. Each is added to this grammar
-without moving what is above.
+Bindings between Embers and a pack's members arrive in the rest of Phase 1. Each is added to
+this grammar without moving what is above.
+
+A collection merges within a layer; its merge across the wire comes with replication v1. A
+dictionary's keys are strings: integer keys, `isReadOnly`, `unpackPair`, `splitString` and
+`joinString` are not here yet. Each collection built-in gives a new value, so a loop that adds
+many items copies the list each time; a per-tick arena for collections is still to come. The
+chronicle records an item change as the whole value before and after, so a change to a long
+collection costs by its length.
 
 A context name is a string, not yet a stable id. The default scopes `world`, `body` and
 `personal` are the first segment of a name and nothing more, and an entity cannot be reparented

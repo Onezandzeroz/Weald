@@ -665,6 +665,70 @@ internal sealed class SyntaxParser
             case TokenKind.Identifier:
                 _index++;
                 return new NameExpr(token.Text, token.At);
+            case TokenKind.Operator when token.Text == "[":
+            {
+                _index++;
+                var items = new List<Expr>();
+                if (!TakeOp("]"))
+                {
+                    do
+                    {
+                        var item = Expression();
+                        if (item.IsError)
+                        {
+                            return item;
+                        }
+
+                        items.Add(item.Value);
+                    }
+                    while (TakeOp(","));
+                    if (!TakeOp("]"))
+                    {
+                        return Result<Expr>.Fail(Error("A list literal ends with ].", "]"));
+                    }
+                }
+
+                return new ListExpr(items, token.At);
+            }
+
+            case TokenKind.Operator when token.Text == "{":
+            {
+                _index++;
+                var entries = new List<(string Key, Expr Value)>();
+                if (!TakeOp("}"))
+                {
+                    do
+                    {
+                        var key = Current;
+                        if (key.Kind != TokenKind.String)
+                        {
+                            return Result<Expr>.Fail(Error("A dictionary literal keys each value with a string.", "a string key"));
+                        }
+
+                        _index++;
+                        if (!TakeOp(":"))
+                        {
+                            return Result<Expr>.Fail(Error("A dictionary literal writes its key and value as \"key\": value.", ":"));
+                        }
+
+                        var value = Expression();
+                        if (value.IsError)
+                        {
+                            return value;
+                        }
+
+                        entries.Add((key.Text, value.Value));
+                    }
+                    while (TakeOp(","));
+                    if (!TakeOp("}"))
+                    {
+                        return Result<Expr>.Fail(Error("A dictionary literal ends with }.", "}"));
+                    }
+                }
+
+                return new MapExpr(entries, token.At);
+            }
+
             case TokenKind.Operator when token.Text == "(":
             {
                 _index++;

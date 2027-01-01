@@ -78,6 +78,7 @@ public sealed class EmberInstance : IEmberHost
         Frame = new Frame
         {
             Variables = new Slot[slots],
+            MaxElements = program.Variables.Any(static v => v.MaxElements > 0) ? program.Variables.Select(static v => v.MaxElements).ToArray() : null,
             Nodes = new Slot[program.Delays.Count],
             Functions = program.Functions.Select(static f => f.Chunk).ToArray(),
             Host = this,
@@ -150,6 +151,20 @@ public sealed class EmberInstance : IEmberHost
     }
 
     internal void Post(Change change) => _runtime.Loop.Post(change, ResidentId.System, LayerId.Session);
+
+    internal void Post(ChangeSet changes) => _runtime.Loop.Post(changes, ResidentId.System, LayerId.Session);
+
+    /// <summary>
+    /// The change set that writes a value to a field: the changes to its items when the value is a
+    /// list, a dictionary or a bag, so another writer's changes in the same tick land too, and the
+    /// whole value for an array and anything else. A body's write starts from the value it read; a
+    /// node's from the value in the world as it stands, which is what the node read.
+    /// </summary>
+    internal ChangeSet Write(ElementId holder, int fieldId, Value after, Value? before = null) =>
+        CollectionChanges.Diff(holder, fieldId, before ?? Current(holder, fieldId), after) ?? ChangeSet.Of(new SetField(holder, fieldId, after));
+
+    private Value? Current(ElementId holder, int fieldId) =>
+        _runtime.World.FieldsOf(holder)?.Get(fieldId);
 
     /// <summary>Runs a chunk for this Ember: refreshes what it reads, then spends from this tick's fuel.</summary>
     internal Result<Slot> Run(Chunk chunk, IReadOnlyList<Read> reads) => Run(chunk, reads, default);
@@ -345,7 +360,11 @@ public sealed class EmberInstance : IEmberHost
         return run;
     }
 
-    /// <summary>Posts every state, output and status the body wrote, so the write lands through the front door.</summary>
+    /// <summary>
+    /// Posts every state, output and status the body wrote, so the write lands through the front door.
+    /// A list, a dictionary or a bag goes as the changes to its items, so another writer's changes in
+    /// the same tick land too; an array and any other value go whole.
+    /// </summary>
     private void WriteBack()
     {
         var variables = Frame.Variables;
@@ -354,10 +373,14 @@ public sealed class EmberInstance : IEmberHost
             if ((variable.Kind is ValueKind.State or ValueKind.Output) && variables[variable.Index].Kind != SlotKind.None && !variables[variable.Index].SameAs(_before[variable.Index]))
             {
                 _written[variable.Index] = true;
-                Post(new SetField(Component, variable.FieldId, variables[variable.Index].ToValue()));
+                Post(Write(Component, variable.FieldId, variables[variable.Index].ToValue()!, _before[variable.Index].ToValue()));
             }
         }
     }
+
+    private int _minted;
+
+    string IEmberHost.MintId() => $"{Component.ToShortString()}#{_minted++}";
 
     /// <summary>
     /// An unhandled error: it lands on the Ember's status and in the chronicle, once for each
@@ -428,7 +451,7 @@ public sealed class EmberInstance : IEmberHost
         foreach (var output in program.Outputs)
         {
             var fieldId = output.FieldId;
-            _nodes.Add(new ProgramNode($"{program.Source.Name}.{output.Name}", output.Chunk, output.Reads, this, (ember, value) => ember.Post(new SetField(ember.Component, fieldId, value.ToValue()))));
+            _nodes.Add(new ProgramNode($"{program.Source.Name}.{output.Name}", output.Chunk, output.Reads, this, (ember, value) => ember.Post(ember.Write(ember.Component, fieldId, value.ToValue()!))));
         }
 
         // A provide is derived like an output and posted to the Ember's own entity, where what hangs under it reads the name.
@@ -458,7 +481,7 @@ public sealed class EmberInstance : IEmberHost
 
             var holder = target.Holder;
             var fieldId = target.FieldId;
-            _nodes.Add(new ProgramNode($"{program.Source.Name}.drive {drive.Type}.{drive.Member}", drive.Chunk, drive.Reads, this, (ember, value) => ember.Post(new SetField(holder, fieldId, convert(value)))));
+            _nodes.Add(new ProgramNode($"{program.Source.Name}.drive {drive.Type}.{drive.Member}", drive.Chunk, drive.Reads, this, (ember, value) => ember.Post(ember.Write(holder, fieldId, convert(value)))));
         }
 
         foreach (var node in _nodes.OfType<EmberNode>())
