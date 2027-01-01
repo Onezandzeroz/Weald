@@ -39,6 +39,8 @@ public sealed class World
         _entitySchema = schemas.Latest(EntitySchema.Name, 1) ?? throw new InvalidOperationException("The kernel needs its own core.entity schema.");
         Root = ElementId.New();
         _entities[Root] = NewEntityFields(Root, ElementId.Empty);
+        _content = new ContentTrie(this);
+        Take(Root, _entities[Root].Fields);
         _born[Root] = LayerId.Base;
         Chronicle.Appended += OnChronicleAppended;
     }
@@ -65,6 +67,7 @@ public sealed class World
     /// <summary>Places an entity loaded from a record into the base layer. The loader rebuilds indexes afterwards.</summary>
     internal void LoadEntity(ElementId id, FieldSet fields)
     {
+        Take(id, fields);
         _entities[id] = new Entity { Id = id, Fields = fields };
         _born[id] = LayerId.Base;
     }
@@ -72,6 +75,7 @@ public sealed class World
     /// <summary>Places a component loaded from a record into the base layer. A schema this build lacks leaves it dormant.</summary>
     internal void LoadComponent(ElementId id, ElementId owner, string schemaName, int major, int minor, FieldSet fields)
     {
+        Take(id, fields);
         _components[id] = new Component
         {
             Id = id,
@@ -88,6 +92,7 @@ public sealed class World
     /// <summary>Adopts the record's root and drops the empty placeholder root made at construction.</summary>
     internal void SetRoot(ElementId root)
     {
+        Mark(Root);
         if (Root != root)
         {
             _entities.Remove(Root);
@@ -95,6 +100,7 @@ public sealed class World
         }
 
         Root = root;
+        Mark(root);
     }
 
     /// <summary>
@@ -177,7 +183,73 @@ public sealed class World
     /// <summary>Fires for every chronicled event, after it has a sequence number.</summary>
     public event Action<ChronicleEvent>? Changed;
 
-    public string? Name { get; set; }
+    private string? _name;
+
+    /// <summary>The world's name, which its root entity carries. A change reaches the content hash through the root.</summary>
+    public string? Name
+    {
+        get => _name;
+        set
+        {
+            if (_name != value)
+            {
+                _name = value;
+                Mark(Root);
+            }
+        }
+    }
+
+    private readonly ContentTrie _content;
+
+    /// <summary>
+    /// Goes up by one with every change to the world: a write to any element's fields, an element added, removed or
+    /// promoted, the root or the name set. Drafts count. Two reads at one revision saw the same world, which is what
+    /// lets a still scene's packet stand.
+    /// </summary>
+    public ulong Revision { get; private set; }
+
+    /// <summary>
+    /// The content hash of the shared state, kept as a trie over the entities and components. Reading it after a
+    /// change rewrites the leaves that changed and the nodes above them, and nothing else; reading it with nothing
+    /// changed costs nothing. Drafts are not shared state and do not enter it.
+    /// </summary>
+    public ContentHash ContentHash => _content.Root;
+
+    /// <summary>The content hash worked out from the state as it stands, with no help from the kept trie: the check on <see cref="ContentHash"/>.</summary>
+    public ContentHash ContentHashFromScratch() => new ContentTrie(this).Root;
+
+    /// <summary>What the last update of <see cref="ContentHash"/> cost, in leaves rewritten and nodes rehashed.</summary>
+    public ContentHashCost ContentHashCost
+    {
+        get
+        {
+            _content.CatchUp();
+            return _content.Cost;
+        }
+    }
+
+    /// <summary>The elements whose content differs between this world and another, on either side, as the two tries find them.</summary>
+    public IReadOnlyList<ElementId> DifferencesFrom(World other) => ContentTrie.Differences(_content, other._content);
+
+    /// <summary>Takes a field set in: from here every write to it reaches the content trie.</summary>
+    private void Take(ElementId id, FieldSet fields)
+    {
+        fields.Owner = id;
+        fields.Changed = OnFieldsChanged;
+        Mark(id);
+    }
+
+    private void OnFieldsChanged(ElementId owner, int fieldId) => Mark(owner);
+
+    /// <summary>
+    /// Counts one change and tells the content trie. Every change to the world passes through here: a write to any
+    /// field set the world has taken in, an element added, removed or promoted, the root or the name set.
+    /// </summary>
+    private void Mark(ElementId id)
+    {
+        Revision++;
+        _content.Touch(id);
+    }
 
     public int EntityCount => _entities.Count(e => !BornIn(e.Key).IsDraft);
 
@@ -1328,6 +1400,7 @@ public sealed class World
             case OpKind.AddEntity:
             {
                 var entity = new Entity { Id = item.Target, Fields = item.Fields!.Clone() };
+                Take(item.Target, entity.Fields);
                 _entities[item.Target] = entity;
                 _born[item.Target] = layer;
                 createdEntities.Add(item.Target);
@@ -1373,6 +1446,7 @@ public sealed class World
                     Fields = item.Fields!.Clone(),
                     Schema = Schemas.Latest(item.SchemaName!, item.Major),
                 };
+                Take(item.Target, component.Fields);
                 _components[item.Target] = component;
                 _born[item.Target] = layer;
                 createdComponents.Add(item.Target);
@@ -1472,6 +1546,7 @@ public sealed class World
     /// <summary>Removes an element from every index. The caller has already recorded the event and resolved relations.</summary>
     private void RemoveElement(ElementId id)
     {
+        Mark(id);
         Relations.ForgetHolder(id);
         _born.Remove(id);
         if (_entities.Remove(id, out var entity))
@@ -1484,6 +1559,7 @@ public sealed class World
 
             foreach (var child in ComponentsOf(entity))
             {
+                Mark(child.Id);
                 Relations.ForgetHolder(child.Id);
                 _components.Remove(child.Id);
                 _born.Remove(child.Id);
@@ -1658,6 +1734,7 @@ public sealed class World
             }
 
             _born[element] = LayerId.Session;
+            Mark(element);
             if (_entities.TryGetValue(element, out var entity) && _entities.TryGetValue(entity.Parent, out var parent))
             {
                 WriteChildrenUnchecked(parent, [.. parent.Children, element]);
@@ -1776,6 +1853,7 @@ public sealed class World
                     var map = (e.After as MapValue)?.Entries.ToDictionary(pair => int.Parse(pair.Key, System.Globalization.CultureInfo.InvariantCulture), pair => pair.Value)
                         ?? [];
                     var entity = new Entity { Id = e.Target, Fields = new FieldSet(map) };
+                    Take(e.Target, entity.Fields);
                     _entities[e.Target] = entity;
                     _born[e.Target] = e.Layer.IsDraft ? e.Layer : LayerId.Session;
                     Relations.Set(e.Target, EntitySchema.ParentField, [entity.Parent]);
@@ -1807,9 +1885,10 @@ public sealed class World
                         Major = major,
                         Minor = (int)((header.GetValueOrDefault("minor") as IntValue)?.Item ?? 0),
                         Fields = new FieldSet(map),
-                        Schema = Schemas.Latest(schemaName, major),
-                    };
-                    _components[e.Target] = component;
+                    Schema = Schemas.Latest(schemaName, major),
+                };
+                Take(e.Target, component.Fields);
+                _components[e.Target] = component;
                     _born[e.Target] = e.Layer.IsDraft ? e.Layer : LayerId.Session;
                     if (!e.Layer.IsDraft && _entities.ContainsKey(owner))
                     {

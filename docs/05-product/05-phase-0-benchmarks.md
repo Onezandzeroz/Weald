@@ -75,6 +75,11 @@ has changed one entity. An incremental hash over per-entity digests would make t
 proportional to what changed. That is a Phase 1 design decision, recorded here so it is not
 discovered late.
 
+**As built, Phase 1, slice 3 (2027-01-01).** The content hash is now a trie over per-entity
+digests, kept as the world changes, so a change costs its own leaf and the nodes above it; the
+[Phase 1 log](10-phase-1-log.md) has the numbers. The digest of the whole text is unchanged at
+about 9.5 ms for 2,005 entities, and remains what a record costs when it is saved or loaded.
+
 **The packet build is proportional to the scene, as it should be.** 2,003 draws build in 3.31 ms,
 or 1.65 µs per draw. That is a full rebuild with no culling, no caching and no delta: Phase 0's
 builder walks every visible entity and composes every transform. At 2,000 draws it is a fifth of

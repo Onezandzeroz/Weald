@@ -69,7 +69,7 @@ public static class Program
             hearth kindling print <file>            Parse a Kindling file and print it canonically
             hearth kindling test <file>            Run the Ember's tests headlessly
             hearth kindling schema-pack             The catalogue of types, built-ins and schemas that Forge reads
-            hearth host run <world> [--ticks N] [--fire Component.event(fixture)] [--realtime] [--listen host:port] [--agent NAME] [--chronicle]
+            hearth host run <world> [--ticks N] [--fire Component.event(fixture)] [--realtime] [--listen host:port] [--agent NAME] [--chronicle] [--pull]
             hearth lint <world> [--hz 90] [--pixels WIDTHxHEIGHT] [--passes N] [--meshes file.json]
                                                 Price the scene's frame against the budget rule: a quarter of the frame to spare
 
@@ -202,7 +202,7 @@ public static class Program
 
         var text = File.ReadAllText(args[1]);
         var record = Record.Parse(text);
-        var hash = record.IsOk ? record.Value.ContentHash : WorldJson.Hash(WorldJson.Parse(text).Value);
+        var hash = record.IsOk ? record.Value.ContentHash : WorldJson.DocumentHash(WorldJson.Parse(text).Value);
         Console.WriteLine(hash.ToString());
         return 0;
     }
@@ -229,7 +229,7 @@ public static class Program
     {
         if (args.Length < 3 || args[1] != "run")
         {
-            return Fail("usage: hearth host run <world> [--ticks N] [--fire Component.event(fixture)] [--realtime] [--listen host:port] [--agent NAME] [--chronicle]");
+            return Fail("usage: hearth host run <world> [--ticks N] [--fire Component.event(fixture)] [--realtime] [--listen host:port] [--agent NAME] [--chronicle] [--pull]");
         }
 
         var parsed = HostOptions.Parse(args[3..]);
@@ -251,6 +251,7 @@ public static class Program
         graph.Bind(world);
         var loop = new TickLoop(world, graph);
         var runtime = new EmberRuntime(loop);
+        var packets = new ScenePackets();
         var attached = runtime.AttachAll(loaded.Value.Embers, ResidentId.System);
         if (attached.IsError)
         {
@@ -291,18 +292,31 @@ public static class Program
         {
             loop.RunRealtime(() => loop.World.Tick >= (ulong)ticks);
         }
+        else if (options.Pull)
+        {
+            // A packet a tick, as a renderer pulls them: the scene is built when it changes and kept while it stands.
+            foreach (var _ in loop.Run(ticks))
+            {
+                packets.Next(world, world.Tick);
+            }
+        }
         else
         {
             foreach (var _ in loop.Run(ticks)) { }
         }
 
         watch.Stop();
-        var packet = PacketBuilder.Build(world, 1, fullReload: true);
+        var packet = options.Pull ? packets.Next(world, world.Tick, fullReload: true) : PacketBuilder.Build(world, 1, fullReload: true);
         Console.WriteLine($"ticks          {world.Tick}");
         Console.WriteLine($"seconds        {watch.Elapsed.TotalMilliseconds:F1} ms");
         Console.WriteLine($"entities       {world.EntityCount}");
         Console.WriteLine($"components     {world.ComponentCount}");
         Console.WriteLine($"chronicle      {world.Chronicle.LastSequence} events");
+        if (options.Pull)
+        {
+            Console.WriteLine($"packets        {packets.Count.HandedOut} pulled, {packets.Count.Built} built, {packets.Count.HandedOut - packets.Count.Built} kept");
+        }
+
         Console.WriteLine($"packet         {packet}");
         Console.WriteLine($"hash           {WorldJson.Hash(world)}");
         if (options.Chronicle)
@@ -391,6 +405,9 @@ public static class Program
 /// <summary>What `hearth host run` was asked to do.</summary>
 public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool Chronicle, IReadOnlyList<string> Agents, string? Fire)
 {
+    /// <summary>Pull a packet a tick as a renderer does, instead of building one at the end.</summary>
+    public bool Pull { get; init; }
+
     public static Result<HostOptions> Parse(string[] args)
     {
         int? ticks = null;
@@ -399,6 +416,7 @@ public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool
         var chronicle = false;
         var agents = new List<string>();
         string? fire = null;
+        var pull = false;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -421,11 +439,14 @@ public sealed record HostOptions(int? Ticks, bool Realtime, string? Listen, bool
                 case "--fire" when i + 1 < args.Length:
                     fire = args[++i];
                     break;
+                case "--pull":
+                    pull = true;
+                    break;
                 default:
                     return Result<HostOptions>.Fail(new Hearth.Kernel.Errors.HearthError(Hearth.Kernel.Errors.ErrorCode.ValidationFailed, $"Unknown or incomplete option \"{args[i]}\".", "args"));
             }
         }
 
-        return new HostOptions(ticks, realtime, listen, chronicle, agents, fire);
+        return new HostOptions(ticks, realtime, listen, chronicle, agents, fire) { Pull = pull };
     }
 }

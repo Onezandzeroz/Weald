@@ -85,6 +85,24 @@ public static class Program
             }
         });
 
+        // Built alone, so the encoding does not hide what a still scene saves.
+        Bench($"render packet build alone, {packetWorld.Item2} draws", quick ? 500 : 200, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                PacketBuilder.Build(packetWorld.Item1, (ulong)i);
+            }
+        });
+
+        var still = new ScenePackets();
+        Bench($"packet from a still scene, {packetWorld.Item2} draws kept", quick ? 50_000 : 1_000_000, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                still.Next(packetWorld.Item1, (ulong)i);
+            }
+        });
+
         // 5. Chronicle append throughput.
         var chronicle = new Chronicle();
         var actor = Resident.Human("Mira", Role.Maker);
@@ -97,13 +115,41 @@ public static class Program
             }
         });
 
-        // 6. Canonical hash of N entities.
+        // 6. The two hashes of N entities: the text's digest, the state's trie from scratch, after one change, and with nothing changed.
         var hashWorld = Scene(quick ? 500 : 2_000).Item1;
-        Bench($"canonical hash, {hashWorld.EntityCount} entities", quick ? 100 : 200, n =>
+        Bench($"canonical document digest, {hashWorld.EntityCount} entities", quick ? 100 : 200, n =>
         {
             for (var i = 0; i < n; i++)
             {
-                WorldJson.Hash(hashWorld);
+                WorldJson.DocumentHash(hashWorld);
+            }
+        });
+
+        Bench($"content hash from scratch, {hashWorld.EntityCount} entities", quick ? 100 : 200, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                hashWorld.ContentHashFromScratch();
+            }
+        });
+
+        var hashMaker = Resident.Human("Mira", Role.Maker);
+        hashWorld.Join(hashMaker);
+        var hashTarget = hashWorld.Descendants(hashWorld.Root).Skip(quick ? 100 : 400).First();
+        Bench("content hash after one field changes", quick ? 5_000 : 100_000, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                hashWorld.Commit(new SetField(hashTarget.Id, EntitySchema.PositionField, new VectorValue(i, 0, 0)), hashMaker.Id, LayerId.Session);
+                _ = hashWorld.ContentHash;
+            }
+        });
+
+        Bench("content hash read with nothing changed", quick ? 50_000 : 1_000_000, n =>
+        {
+            for (var i = 0; i < n; i++)
+            {
+                _ = hashWorld.ContentHash;
             }
         });
 

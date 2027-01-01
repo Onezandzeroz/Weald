@@ -74,7 +74,8 @@ public static class WorldJson
         writer.WriteEndObject();
     }
 
-    private static void WriteFields(Utf8JsonWriter writer, FieldSet fields, Schema? schema)
+    /// <summary>An element's fields as the canonical document writes them; the content trie's leaves are built from the same bytes.</summary>
+    internal static void WriteFields(Utf8JsonWriter writer, FieldSet fields, Schema? schema)
     {
         writer.WriteStartObject();
         foreach (var (id, value) in fields.Values)
@@ -94,8 +95,17 @@ public static class WorldJson
         writer.WriteEndObject();
     }
 
-    /// <summary>The content hash of the shared state. Drafts are not part of the shared world and do not enter the hash.</summary>
-    public static ContentHash Hash(World world) => ContentHash.Of(SerializeToUtf8(world));
+    /// <summary>
+    /// The content hash of the shared state: the root of the trie the world keeps over its entities and components,
+    /// whose leaves are each element's part of this document. Drafts are not part of the shared world and do not enter it.
+    /// </summary>
+    public static ContentHash Hash(World world) => world.ContentHash;
+
+    /// <summary>
+    /// The digest of the canonical document itself. A record is identified by it, and a loaded world is checked by it:
+    /// the world's content hash identifies the state, this one identifies the text.
+    /// </summary>
+    public static ContentHash DocumentHash(World world) => ContentHash.Of(SerializeToUtf8(world));
 
     public static Result<World> Parse(string json, SchemaRegistry? schemas = null, WorldPolicy? policy = null)
     {

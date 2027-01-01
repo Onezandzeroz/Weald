@@ -68,8 +68,12 @@ public static class PacketBuilder
             }
         }
 
-        return new RenderPacket(RenderPacket.CurrentVersion, frame, world.Tick, 1, fullReload ? PacketFlags.FullReload : PacketFlags.None, draws, lights, [], [], []);
+        return Packet(world, frame, draws, lights, fullReload);
     }
+
+    /// <summary>A packet around a scene. The kept packets of <see cref="ScenePackets"/> are made here too, around the scene they kept.</summary>
+    internal static RenderPacket Packet(World world, ulong frame, IReadOnlyList<Draw> draws, IReadOnlyList<Light> lights, bool fullReload) =>
+        new(RenderPacket.CurrentVersion, frame, world.Tick, 1, fullReload ? PacketFlags.FullReload : PacketFlags.None, draws, lights, [], [], []);
 
     public static UInt128 ToUInt128(ElementId id) => new(id.Upper, id.Lower);
 

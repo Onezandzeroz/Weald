@@ -29,7 +29,7 @@ exists; the rest is named), **in progress** (the slice is under way), **not star
 
 | Work | Status | What exists | Verified by |
 |---|---|---|---|
-| Entity model | **partial** | The Phase 0 entity tree, components, relations with the three on-removed rules, layers with drafts and promotion, the one front door, the chronicle with replay, canonical form and the content hash. An Ember's compiled schema registers like any component, with field ids stable across reordering. A native component is defined once in C# and its schema is generated as the kernel compiles. Not yet: Prototypes, overrides, sockets and variants; modules by hash; an incremental hash; a cached packet. | 212 kernel tests, among them the architecture rules checked against compiled metadata and the generated schemas held to their golden files. Slice 3 is in progress. |
+| Entity model | **partial** | The Phase 0 entity tree, components, relations with the three on-removed rules, layers with drafts and promotion, the one front door, the chronicle with replay, canonical form and the content hash. An Ember's compiled schema registers like any component, with field ids stable across reordering. A native component is defined once in C# and its schema is generated as the kernel compiles, the content hash is a trie kept up to date as the world changes, and a still scene's packet is kept while nothing changes. Not yet: Prototypes, overrides, sockets and variants; modules by hash. | 227 kernel tests, among them the architecture rules checked against compiled metadata, the generated schemas held to their golden files, the kept trie held to one built from the state after any sequence of changes, and a still scene's packet held to the one before it. Slice 3 is in progress. |
 | Behaviour | **in progress**, slice 1 done | Kindling grammar version 1, a draft until G2: expressions with units and checked arithmetic, statements, handlers with guards, functions, tests, `provide` and `use`, collections. The checker, the compiler to bytecode, the VM with fuel, `try`/`recover` and virtual time, and the runtime that binds Embers to the reactive graph and the handler queue. The commands `hearth kindling check`, `print`, `test` and `schema-pack`. Not yet: the language server, the linter, collapse and inline, the per-tick arena, and the `why` query of debug mode. | The vectors `door`, `context` and `collections` pass their own tests through the CLI. A fuel exhaustion, a denied need and a division by zero each land as typed errors on the status and in the chronicle. The same seed and ticks give the same replay. |
 | Persistence | **partial** | Phase 0's records, stores, canonical form and hash, and the first corpus fixture. A world folder now carries the Kindling it runs and the native schemas it needs, and its Embers adopt the components the body saved. Not yet: the package format v1, a content-addressed store, migration chains, a gate that loads the corpus in CI. | The corpus gate: `first-light` and `door-world` load and hash to their frozen hashes. |
 | Sessions | **not started** | Phase 0's replication v0 over a loopback. Slice 5 carries content, stream and intent, leases and a TCP transport. | 8 replication tests. |
@@ -107,6 +107,52 @@ own.
 The first run found one thing worth keeping: the generator wrote lines with the build machine's
 ending, so the schema text would have differed between Windows and Linux before any byte of the
 definition did. It writes a line feed now, whatever the machine.
+
+**The content hash is a trie**, milestone 1's second item, 2027-01-01. Until now it was one SHA-256
+over the whole canonical document, so every read printed the world again: 9.57 ms for 2,005
+entities here, paid by each of an agent's tool calls, since every result carries the hash. A
+sequential digest cannot be kept, so the content hash is now the root of a trie over the shared
+state: one leaf per entity and per component, hashed from its part of the canonical document and
+found through sixteen-way nodes by the nibbles of the id's hash; the root joins the two tries with
+the world's root id and name. A field set reports its own writes to the world that took it in, and
+the world marks the elements it adds, removes or promotes, so nothing changes without the trie
+knowing. On 2,005 entities one field change and the hash after it cost 12.06 µs, where printing
+the document costs 9.57 ms; a read with nothing changed costs 10 ns. The first read, which builds
+the trie, costs 28.34 ms, three times the document, and sits off a load's path, because a record
+is checked by its text. Six seeded sequences of 200 changes each, drafts and promotions among
+them, hold the kept trie equal to one built from the state after every step.
+
+**Two hashes, not one.** A record's hash used to be the same value as its world's, because both
+were the digest of the text. They are two things now, and a record's stays what it was: the digest
+of its body, which a version is identified by and a save is checked against. So the frozen hashes
+of both corpus worlds stand, `world.sha256` in a folder is still the digest of the body as loaded,
+and what a load checks is that the world it reads prints back to its body. The state's own hash is
+pinned in the corpus tests as the schema fingerprints are, because it is the identity of a state: a
+change in how it is taken is a change every saved session would see.
+
+**A still scene's packet stands**, milestone 1's third item. `hearth host run <world> --pull` pulls
+a packet a tick as a renderer does. The scene, its draws and lights, is built once for each viewer
+and kept while the world's revision stands; a revision goes up with every change, drafts included.
+On this machine a packet from a still scene of 2,003 draws costs 15 ns, against 2.16 ms to build
+the scene each time. Of 60 ticks of `first-light`, 61 packets were pulled, one built the scene
+and 60 kept it; of 120 ticks of `door-world`, with the door easing through 36 of them, 36 built
+and 84 kept. Poses, panels and particles are not the scene's and come fresh each frame.
+
+**Calls taken in slice 3, mine unless you say otherwise.**
+
+- A leaf is found by the id's hash rather than the id. Ids made in one session share their leading
+  bits, the timestamp, and the first trie's every path was a chain of about thirty nodes.
+- The trie is told of changes by construction, not from the chronicle. A promotion flips an element
+  into the session without an event naming it, and a removal can clear a stale reference without
+  one, so hints from the log could have gone stale silently.
+- A change in any viewer's draft rebuilds every viewer's scene for that frame. Narrower is possible
+  and not needed yet.
+
+**What the tests found on the way.** The first trie handed each leaf its input instead of its
+digest, and read past a node's input into stale bytes; the corpus pins and the from-scratch check
+showed both within one run. The comparison walk named a leaf that differed on both sides twice.
+
+Milestone 1 is complete: 283 tests pass, kernel 227.
 
 ## Carried in from Phase 0
 

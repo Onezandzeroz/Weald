@@ -147,6 +147,6 @@ public class ContextValueTests
         var expected = File.ReadAllText(Path.Combine(TestRepo.Root, "corpus", "worlds", "first-light", "world.sha256")).Trim();
 
         Assert.Equal(ElementId.Empty, world.ContextProvider(world.Root, "anything"));
-        Assert.Equal(expected, WorldJson.Hash(world).ToString());
+        Assert.Equal(expected, WorldJson.DocumentHash(world).ToString());
     }
 }

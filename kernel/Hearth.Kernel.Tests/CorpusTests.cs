@@ -27,7 +27,11 @@ public class CorpusTests
         var loaded = WorldJson.Parse(File.ReadAllText(Fixture));
 
         Assert.True(loaded.IsOk, loaded.IsError ? loaded.Error!.ToString() : "ok");
-        Assert.Equal(FrozenHash, WorldJson.Hash(loaded.Value).ToString());
+        Assert.Equal(FrozenHash, WorldJson.DocumentHash(loaded.Value).ToString());
+
+        // The state's own hash is pinned too: it is the identity of the state, and a change in how it is taken is a change every saved session would see.
+        Assert.Equal("30501ef04189f4408f7fcac8eedbe660f1d5bd385d59d1ac29300986371debd8", WorldJson.Hash(loaded.Value).ToString());
+        Assert.Equal(WorldJson.Hash(loaded.Value), loaded.Value.ContentHashFromScratch());
     }
 
     [Fact]

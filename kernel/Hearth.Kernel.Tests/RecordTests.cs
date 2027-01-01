@@ -37,7 +37,7 @@ public class RecordTests : IDisposable
         var back = record.LoadWorld().Value;
 
         Assert.Equal(WorldJson.Hash(world), WorldJson.Hash(back));
-        Assert.Equal(WorldJson.Hash(world), record.ContentHash);
+        Assert.Equal(WorldJson.DocumentHash(world), record.ContentHash);
         Assert.Equal(RecordKind.World, record.Kind);
         Assert.Single(record.History);
         Assert.Equal("created", record.History[0].Message);

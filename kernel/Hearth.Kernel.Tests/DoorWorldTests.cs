@@ -61,7 +61,11 @@ public class DoorWorldTests
         Assert.Equal(["Door World", "Room", "Door", "Leaf"], world.Descendants(world.Root).Select(static e => e.Name).ToArray());
         Assert.Equal(2, world.Descendants(world.Root).Sum(static e => e.Components.Count));
         Assert.Equal(["hearth.doors.Door"], loaded.Value.Embers.Select(static p => p.Schema.Name).ToArray());
-        Assert.Equal(WorldFolder.FrozenHash(Folder), WorldJson.Hash(world).ToString());
+        Assert.Equal(WorldFolder.FrozenHash(Folder), WorldJson.DocumentHash(world).ToString());
+
+        // The state's own hash is pinned too: it is the identity of the state, and a change in how it is taken is a change every saved session would see.
+        Assert.Equal("45ca220a74e8390f090673d73b0856f1202b9b3117106f442c794714ace15a39", WorldJson.Hash(world).ToString());
+        Assert.Equal(WorldJson.Hash(world), world.ContentHashFromScratch());
     }
 
     [Fact]

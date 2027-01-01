@@ -149,7 +149,9 @@ This replaces the dynamic-variable namespace that Neos builders used for global 
 
 ## Canonical form and content hashes
 
-Structure has one **canonical form**. IDs are sorted by a fixed rule, map keys are ordered, floats print in shortest round-trip notation, and layout, timestamps and view state are left out. The hash of that form is the **content hash**.
+Structure has one **canonical form**. IDs are sorted by a fixed rule, map keys are ordered, floats print in shortest round-trip notation, and layout, timestamps and view state are left out. Two hashes are taken from it. A **record's hash** is the digest of its text: a version of a world is identified by it, a save is checked against it, and a world loaded from it must print back to it. A world's **content hash** is the identity of its state, and it is kept rather than recomputed.
+
+*As built, Phase 1.* The content hash is the root of a trie over the shared state. Every entity and every component is a leaf, found by the nibbles of its ID's hash and then of the ID itself, through sixteen-way nodes. A leaf is the SHA-256 of the element's part of the canonical document; the root joins the two tries with the world's root ID and name. A field set reports its own writes to the world that took it in, and the world marks the elements it adds, removes or promotes, so a change rewrites its own leaf and the nodes above it and nothing else, and a read with nothing changed costs nothing. Because the shape follows from the set of IDs alone, a world hashes the same however it was built, and two tries can be walked side by side to name the elements where two worlds differ, which a session will use to find what a returning participant missed. Drafts are not shared state and have no leaves.
 
 | Use | How the hash helps |
 |---|---|

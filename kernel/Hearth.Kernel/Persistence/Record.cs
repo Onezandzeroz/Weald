@@ -145,11 +145,12 @@ public sealed record Record
             return parsed;
         }
 
-        var actual = WorldJson.Hash(parsed.Value);
+        // The record's hash is the digest of its body; the world it loads must print back to that body.
+        var actual = WorldJson.DocumentHash(parsed.Value);
         var declared = ContentHash;
         return actual == declared
             ? parsed
-            : Result<World>.Fail(new HearthError(ErrorCode.HashMismatch, $"\"{Name}\" declares content hash {declared.ToShortString()} but its body hashes to {actual.ToShortString()}.", "contentHash")
+            : Result<World>.Fail(new HearthError(ErrorCode.HashMismatch, $"\"{Name}\" declares content hash {declared.ToShortString()} but the world its body loads prints to {actual.ToShortString()}.", "contentHash")
                 .WithDetail("declared", declared.ToString()).WithDetail("actual", actual.ToString()));
     }
 

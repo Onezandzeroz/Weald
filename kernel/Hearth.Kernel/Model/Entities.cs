@@ -39,9 +39,27 @@ public sealed class FieldSet
     public Result<Value> GetRequired(int fieldId, string path) =>
         _values.TryGetValue(fieldId, out var value) ? value : new HearthError(ErrorCode.NotFound, $"Field {fieldId} has no value.", path);
 
-    internal void Set(int fieldId, Value value) => _values[fieldId] = value;
+    /// <summary>The element whose fields these are, and who is told when they change. The world sets both when it takes a field set in.</summary>
+    internal ElementId Owner { get; set; }
 
-    internal bool Remove(int fieldId) => _values.Remove(fieldId);
+    internal Action<ElementId, int>? Changed { get; set; }
+
+    internal void Set(int fieldId, Value value)
+    {
+        _values[fieldId] = value;
+        Changed?.Invoke(Owner, fieldId);
+    }
+
+    internal bool Remove(int fieldId)
+    {
+        var removed = _values.Remove(fieldId);
+        if (removed)
+        {
+            Changed?.Invoke(Owner, fieldId);
+        }
+
+        return removed;
+    }
 
     public FieldSet Clone() => new(_values);
 

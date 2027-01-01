@@ -100,6 +100,12 @@ the Kindling and registers its schemas before it reads the body, so a component 
 adopts it, keeping the values the body saved. The manifest, variants, signatures and the
 content-addressed assets come with the package format in Phase 1's persistence slice.
 
+**As built, 2027-01-01 (Phase 1, slice 3).** Two hashes are taken from a world's canonical form, and
+they are no longer the same value. A record's hash and a folder's `world.sha256` are the digest of
+the body text: a version is identified by it, a save is checked against it, and a world loaded from
+the body must print back to it. The live world keeps its own content hash, the root of a trie over
+its state that is updated as the state changes ([Entity, schema and Prototypes](02-entity-schema-and-prototypes.md)).
+
 ## The asset pipeline
 
 Every asset is content-addressed by SHA-256: the name on disk, the address on the wire and the integrity check at import, the scheme Neos used for its flat cache of hash-named files ([report 03](../07-appendix/research-reports/03-local-neos-install-study.md), [Verified]).
