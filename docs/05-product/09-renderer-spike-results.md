@@ -211,9 +211,8 @@ what moved. The spike now sends the full packet once and poses-only frames after
 buffer it keeps, and the feed writes them from one it keeps too. A headless run of 340 measured
 frames at 50 avatars, 2,750 poses each, spends 1.1 ms on the contract a frame (build 0.16, encode
 0.27, decode 0.31, apply 0.34 ms), allocates 0.8 KB a frame, which is the engine's own, and
-collects nothing. The contract's cost per avatar above, 39 to 56 µs, was taken on the old path and
-will be re-measured on the new when the matrix runs on the machine at its clock; the matrix of
-2027-01-01, below, ran on a capped processor.
+collects nothing. On the old path the contract cost 39 to 56 µs per avatar per frame; on the new,
+in the matrix below, 27.
 
 **The frame budget rule has a first form.** `hearth lint <world>` prices a scene's render packet
 with what this spike measured: the room's fixed 2.5 ms at 9 million pixels, a triangle in a pass
@@ -231,12 +230,13 @@ work, the engine's two steps, the GPU's render, or outside the engine's frame, i
 compositor, the driver or the system. The script reads a run's summary and looks only at its measured
 window, where the start-up and the early screenshot are behind it.
 
-A first matrix under version 1.4 was recorded on 2027-01-01 and is kept under
-`2027-01-01-desktop-802mhz/`. **It is a diagnostic, not the protocol's matrix.** The laptop was
-plugged in with its battery at 14 percent and taking no charge, and its firmware held the processor
-at 802 MHz, a flat line from the first second of the warm-up to the last, where the gate's runs
-measured 2,603 MHz. The power scheme was the same "Turbo" with the processor at its full state, so
-the cap was not Windows's. What a third of the clock does to this scene:
+A first attempt at the matrix under version 1.4, on 2027-01-01, ran with the processor held at
+802 MHz, a flat line from the first second of the warm-up to the last, and is kept under
+`2027-01-01-desktop-802mhz/` as a diagnostic. The laptop was plugged in with a battery worn to
+about 4 percent of its capacity and taking no charge; the power scheme was the same "Turbo" with
+the processor at its full state, so the cap was not Windows's. A firmware reset cleared it, with
+the battery unchanged, so it was a stuck state of the embedded controller and not a throttle the
+battery's level asked for. What a third of the clock did to this scene:
 
 | Avatars | Interval p50 | Interval p99, worst of three | GPU p99 | Contract a frame | Clock |
 |---:|---:|---:|---:|---:|---:|
@@ -252,9 +252,47 @@ the longest frame in any measured window was 25 ms. Fifty-four measured frames a
 runs went over 20 ms. Forty-nine of them are in one run on an empty scene whose process step ran
 at 16.7 ms for the whole window against 4 ms in its two siblings, which is what another process
 holding a capped processor looks like; the other five, at 10, 20 and 50 avatars, put 83 to 96
-percent of their excess time outside the engine's frame, in the wait between frames. That is the direction the timeline points,
-and it is not yet an answer. The gate's 80 to 125 ms stall is placed only by a matrix on the
-machine at its clock, and that waits on a charger that charges.
+percent of their excess time outside the engine's frame, in the wait between frames.
+
+**The matrix under 1.4.** Recorded on 2027-01-01 after the firmware reset, as the only work on
+the machine, and kept under `2027-01-01-desktop/`. It ran on a faster machine than the gate's:
+the processor's median was 3,286 MHz at 50 avatars, where the gate's runs read 2,603, with a
+minimum of 2,797 against 2,066. Every count passed its warm-up and its two-shot check. Worst of
+three where it is a percentile or a maximum, the median otherwise:
+
+| Avatars | Interval p50 | Interval p99, worst of three | Worst frame | GPU p99 | Contract a frame | Engine's process step | Clock p50 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 2.49 ms | 2.97 ms | 3.21 ms | 2.41 ms | 0.003 ms | 2.8 ms | 4,396 MHz |
+| 10 | 4.03 ms | 4.70 ms | 5.14 ms | 3.83 ms | 0.26 ms | 4.2 ms | 3,496 MHz |
+| 20 | 5.09 ms | 5.51 ms | 5.70 ms | 4.45 ms | 0.53 ms | 5.4 ms | 3,424 MHz |
+| 50 | 6.33 ms | 6.76 ms | 9.86 ms | 5.70 ms | 1.36 ms | 6.6 ms | 3,286 MHz |
+
+Three things it shows, and one it does not.
+
+*The contract costs 27 µs per avatar per frame.* At 50 avatars the four phases sum to 1.36 ms
+(build 0.21, encode 0.35, decode 0.38, apply 0.42) against 2.9 ms in the gate's runs, and 26 µs
+per avatar at 20. The build is a quarter of the gate's 0.81 ms because the draw list is no longer
+rebuilt every frame; the decode fell from 0.87 ms with nothing allocated per pose; the encode and
+the apply moved about as the clock did. Nothing is allocated a frame, against 860 KB, and there is
+one collection a run, against some four hundred.
+
+*No stall appeared.* Across 44,987 measured frames, at the count the gate's stall chose, no frame
+was longer than 9.86 ms, and none passed 16.7 ms, the protocol's line for a late frame.
+
+*At 50 avatars the roadmap's rule passes on all three runs on this laptop*, p99 6.74 to 6.76 ms
+against a line of 11, where the gate's worst of three was 11.33. The gate's record stands as it
+was taken, under 1.3 on the old path; this is the same scene and the same laptop under 1.4, cooler
+after the reset and on the new path, and the two moved together. A hotter day may read otherwise.
+
+*It does not attribute the stall.* The 80 to 125 ms stall was seen four times in a day, at 50
+avatars only, on the old path and a hot machine, and never with the timeline in the log. Tonight
+the path and the machine's state changed together and the stall did not come, so the cause cannot
+be read out of this matrix; what it gives is a bound. The old path is still in the repository's
+history, so the spike could run it again for a comparison on one machine state, but a thing that
+happened four times in a day would want hours of runs to be caught, and the path it happened on
+is gone. My recommendation is to take the bound and keep the timeline in the log: if a stall
+returns under 1.4, its frames are placed the day it does. The headset half was not re-taken; it
+needs SteamVR and the headset on the desk, and is the operator's to give.
 
 ## Where the tail comes from
 
@@ -403,6 +441,6 @@ reached the user's screen once.
 - The Unity comparison, which the roadmap's letter calls for on a miss and which is held for
   Phase 1, against real avatars.
 - The attribution of the long stall at 50 avatars, which the frame log of this version does not
-  reach. It is a Phase 1 row, and its first step is below.
+  reach. It is a Phase 1 row; under version 1.4 it is bounded, below, and not attributed.
 - Real avatars. The mannequin has no toon shader, outlines, layered clothing, spring bones or
   blendshapes, so the per-avatar number is a floor.

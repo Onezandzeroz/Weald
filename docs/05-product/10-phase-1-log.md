@@ -44,8 +44,8 @@ exists; the rest is named), **in progress** (the slice is under way), **not star
 
 ## Slice 2: from the spike
 
-The spike's three carried items, as of 2027-01-01. The code is committed; the timing runs are not
-yet taken.
+The spike's three carried items, as of 2027-01-01: the code and the desktop timing runs are both
+in.
 
 - **The codec makes nothing per pose.** `BonePose` is a pose as a 48-byte value and `PoseFrame`
   writes and reads a poses-only packet into buffers the caller keeps; the spike sends the full
@@ -53,16 +53,18 @@ yet taken.
   the gate's logs show the old path at 860 KB a frame and about 400 gen0 collections per 4,000
   frames. Verified by the presentation tests, which measure a window of frames at zero bytes.
 - **The frame budget rule** has its first form in `hearth lint`, calibrated on the recorded frame.
-- **The stall's timeline** is in the frame log, with `stall_timeline.py` to read it. A first matrix
-  ran on a processor capped at 802 MHz and is kept as a diagnostic: it places the slow frames it
-  has outside the engine's frame, and the stall itself waits on the matrix at the machine's clock.
+- **The stall has its timeline and a bound.** `stall_timeline.py` reads the frame log's engine
+  columns. The matrix under 1.4, at the machine's clock, had no frame over 16.7 ms in 44,987
+  measured frames, so the stall is bounded and not attributed: the old path and a hot machine are
+  both gone from the comparison. The headset half was not re-taken.
 
 ## Carried in from Phase 0
 
 | Item | Status | What exists | Verified by |
 |---|---|---|---|
-| The frame stall at 50 avatars | **in progress** | The frame log carries the engine's process and physics steps and the wall clock, and `stall_timeline.py` places every slow frame in a timeline. A first matrix ran on 2027-01-01 with the processor capped at 802 MHz: no stall of the gate's size, and the slow frames there mostly outside the engine's frame. The matrix at the machine's clock is not yet taken. | [Renderer spike results](09-renderer-spike-results.md), *Phase 1, slice 2*. |
+| The frame stall at 50 avatars | **bounded**, not attributed | The frame log carries the engine's process and physics steps and the wall clock, and `stall_timeline.py` places every slow frame in a timeline. Under version 1.4, at the machine's clock, three runs at 50 avatars hold p99 at 6.76 ms with a worst frame of 9.86 ms: no stall in 44,987 measured frames. The path and the machine's state changed together, so the cause is not read out of it; if a stall returns, its frames are placed. | [Renderer spike results](09-renderer-spike-results.md), *Phase 1, slice 2*. |
 | A frame budget rule | **done**, first form | `hearth lint <world>` prices a scene with the spike's numbers against three quarters of the frame; a mesh without a cost is named. Calibrated on the recorded 50-avatar frame within five percent. Lights, transparency, particles and the engine's skeleton update are the next terms. | The kernel tests, including the calibration. |
+| The codec's allocations | **done** | A pose is a 48-byte value and poses-only frames are read into a kept buffer: nothing is allocated a frame where 860 KB was, and one collection a run where some four hundred were. The contract costs 27 µs per avatar a frame against 39 to 56. | The presentation tests measure a window at zero bytes; the matrix under 1.4. |
 | The Unity comparison | **held** | Against real avatars, once Unity is installed and the kernel can run out of process. | |
 
 ## The Phase 1 parity rows
@@ -161,10 +163,11 @@ be changed while the grammar is a draft.
 - The one subjective pass with the headset worn, and the redundant per-user copy of the .NET SDK.
 - A handler whose sibling appears after its Ember attached stays dormant until the Ember attaches
   again. An unhandled error reaches the chronicle and the status, not yet its owner's feed.
-- Slice 2's timing runs: the desktop matrix at the machine's clock, to place the stall and to
-  re-measure the contract's cost per avatar on the poses-only path. On 2027-01-01 the laptop was
-  plugged in with its battery at 14 percent and taking no charge, and its firmware capped the
-  processor at 802 MHz; the matrix taken then is a diagnostic. The charger is yours to check.
+- The headset half of the matrix under 1.4, which needs SteamVR and the headset on the desk.
+- The laptop's battery, worn to about 4 percent of its capacity after 40 cycles. A firmware reset
+  cleared the processor cap it had caused; the pack itself is yours to replace.
+- A comparison of the old full-packet path against the poses-only one, if the stall's cause is
+  wanted rather than its bound. It would want hours of runs on one machine state.
 - Incremental ordering of the reactive graph: an attach costs 2.5 ms because the graph derives its
   evaluation order again over every attached node. Work for slice 3.
 
